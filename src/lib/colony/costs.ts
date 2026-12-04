@@ -4,10 +4,11 @@
 // 导致"显示 15000 实扣 7500""金币足够却被判不足"这类 UI/hook 分叉——不要再就地重算。
 
 import type { BuildingDef, Colony } from '@/types/colony';
-import { getBuildingDef } from '@/data/colony/buildings';
+import { getBuildingDef, BUILDING_SALT_REFINERY, BUILDING_NURSERY } from '@/data/colony/buildings';
 import { getLeaderDef } from '@/data/colony/leaders';
 import { ALL_PLANETS } from '@/data/colony/planets';
 import { refundFromPaid } from '@/lib/turn/resourceCost';
+import { isStarBuildingActive, STAR_BUILDING_COST_PCT, STAR_BUILDING_TURN_REDUCE } from './starBuildings';
 
 /** 招募人口基础单价（唯一锚点，勿在 UI/hook 就地硬编码） */
 export const RECRUIT_BASE_COST = 2000;
@@ -34,7 +35,7 @@ export function getEffectiveMaxPop(defId: string, colony: Colony): number {
   return effMax;
 }
 
-/** 建筑实际造价倍率（星球造价倍率 × 领袖减免；下限 0.1，与结算一致） */
+/** 建筑实际造价倍率（星球造价倍率 × 领袖减免 × 星产建筑减免；下限 0.1，与结算一致） */
 export function getBuildingCostMult(defId: string, colony: Colony): number {
   const planet = colony.planetType ? ALL_PLANETS.find((p) => p.id === colony.planetType) : null;
   const planetCostMult = planet?.buffs.buildCostMult || 1;
@@ -46,10 +47,27 @@ export function getBuildingCostMult(defId: string, colony: Colony): number {
     // 穹顶都市（B2）专属减免（b2CostReduction，如 L16 穹顶之父）
     if (defId === 'B2') leaderCostRedPct += (ex?.b2CostReduction || 0);
   }
-  return Math.max(0.1, planetCostMult * (1 - leaderCostRedPct / 100));
+  // 星产建筑「盐化精炼厂」（B39）：建筑与造船成本 −10%（生效时；判定唯一真值 = starBuildings）
+  const starCostMult = isStarBuildingActive(colony, BUILDING_SALT_REFINERY) ? 1 - STAR_BUILDING_COST_PCT : 1;
+  return Math.max(0.1, planetCostMult * (1 - leaderCostRedPct / 100) * starCostMult);
 }
 
-/** 建筑实际造价与工期（金币/合金/原料按实际倍率 ceil；工期含星球回合修正） */
+/** 星产建筑「育幼温室」（B40）：本回合建筑工期减免（生效时 1，否则 0）。
+ *  唯一真值：`getBuildingCostProfile`（实扣/面板）与 `colonyTurn` 的进度推进**都读它**，
+ *  否则会出现"面板显示 2 回合、实际建 3 回合"。 */
+export function getBuildingTurnReduce(colony: Colony): number {
+  return isStarBuildingActive(colony, BUILDING_NURSERY) ? STAR_BUILDING_TURN_REDUCE : 0;
+}
+
+/** 建筑实际工期（唯一真值：星球回合修正 + 星产建筑减免，下限 1）
+ *  ⚠ `lib/colony/colonyTurn.ts` 的建造进度推进也必须调本函数，不许再手写 `def.buildTurns + turnDelta`。 */
+export function getBuildingTurns(def: BuildingDef, colony: Colony): number {
+  const planet = colony.planetType ? ALL_PLANETS.find((p) => p.id === colony.planetType) : null;
+  const turnDelta = planet?.buffs.buildTurnDelta || 0;
+  return Math.max(1, def.buildTurns + turnDelta - getBuildingTurnReduce(colony));
+}
+
+/** 建筑实际造价与工期（金币/合金/原料按实际倍率 ceil；工期唯一真值 = getBuildingTurns） */
 export function getBuildingCostProfile(def: BuildingDef, colony: Colony): {
   gold: number;
   alloy: number;
@@ -58,8 +76,6 @@ export function getBuildingCostProfile(def: BuildingDef, colony: Colony): {
   costMult: number;
 } {
   const costMult = getBuildingCostMult(def.id, colony);
-  const planet = colony.planetType ? ALL_PLANETS.find((p) => p.id === colony.planetType) : null;
-  const turnDelta = planet?.buffs.buildTurnDelta || 0;
   const materials: Record<string, number> = {};
   for (const [matId, amt] of Object.entries(def.costMaterials || {})) {
     materials[matId] = Math.ceil(amt * costMult);
@@ -68,7 +84,7 @@ export function getBuildingCostProfile(def: BuildingDef, colony: Colony): {
     gold: Math.ceil(def.costGold * costMult),
     alloy: def.costAlloy ? Math.ceil(def.costAlloy * costMult) : 0,
     materials,
-    turns: Math.max(1, def.buildTurns + turnDelta),
+    turns: getBuildingTurns(def, colony),
     costMult,
   };
 }

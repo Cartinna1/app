@@ -12,9 +12,11 @@ import { techUnlockText } from '@/lib/battle/techUnlocks';
 // （「船坞有人才开工」= dockStaffStatuses / dockStaffText，见该文件「船坞入驻」一节）
 import { dockStaffStatuses, dockStaffText } from '@/lib/battle/shipyard';
 import { getLeaderDef, getLeaderUpgradeCost, getRecruitRollCost } from '@/data/colony/leaders';
-import { computeColonyEconomy, computeColonyPower, getBuildingSourceBreakdown } from '@/lib/colony/economy';
+import { computeColonyEconomy, computeColonyPower, getBuildingSourceBreakdown, mergePowerEntries } from '@/lib/colony/economy';
 import { getRecruitCapPerTurn, hasBlackoutImmunity, getResearchTargetTurns } from '@/lib/colony/colonyTurn';
 import { getEffectiveMaxCount, getEffectiveMaxPop, getBuildingCostProfile, getRecruitCostPerPop, RECRUIT_BASE_COST } from '@/lib/colony/costs';
+import { starUpkeepView } from '@/lib/colony/starBuildings';
+import { getPlanetGoodName } from '@/data/planetGoods';
 import { MATERIAL_NAME_MAP } from '@/data/materialNames';
 import { canAfford, firstMissing, formatCost } from '@/lib/turn/resourceCost';
 import { UNLOCK_COST } from '@/hooks/colony/useColonyBase';
@@ -108,6 +110,9 @@ const CAT_LABELS: Record<string, string> = {
 
 interface ColonyPanelProps {
   ship: Mothership;
+  /** 星产库存（`gameState.mining.goods`）：建筑卡片的「消耗/库存/可维持」与星产成本可用性都读它，
+   *  数量唯一真值仍是 `mining.goods`（本组件只读不缓存） */
+  planetGoods: Record<string, number>;
   /** 在母舰当前停泊的殖民地星球上建立殖民地（星球类型由星图节点决定，全局一颗） */
   onFoundColony: (nodeId: string, name: string) => { success: boolean; message: string };
   onBuild: (defId: string) => { success: boolean; message: string };
@@ -133,7 +138,7 @@ interface ColonyPanelProps {
 type ColonyTab = 'overview' | 'buildings' | 'population' | 'research' | 'leaders' | 'wonders' | 'expedition' | 'gallery';
 
 function ColonyPanel(props: ColonyPanelProps) {
-  const { ship, onFoundColony, onBuild, onRecruitPop, onAssignPop, onStartResearch, onRecruitLeader, onUpgradeLeader, onRollAndRecruit, onCancelBuilding, onDemolishBuilding, onSelectWonder, onSubmitWonderResources, onCompleteWonder, canStartWonder, onStartExpedition, onPayExpeditionNode, onUnlockUltimate } = props;
+  const { ship, planetGoods, onFoundColony, onBuild, onRecruitPop, onAssignPop, onStartResearch, onRecruitLeader, onUpgradeLeader, onRollAndRecruit, onCancelBuilding, onDemolishBuilding, onSelectWonder, onSubmitWonderResources, onCompleteWonder, canStartWonder, onStartExpedition, onPayExpeditionNode, onUnlockUltimate } = props;
   const colony = ship.colony;
   const [tab, setTab] = useState<ColonyTab>('overview');
   const [message, setMessage] = useState('');
@@ -155,7 +160,7 @@ function ColonyPanel(props: ColonyPanelProps) {
     if (!colony?.techState || colony.techState.currentResearch) return [];
     const available = getAvailableTechs(colony.techState.researched);
     if (available.length > 0) {
-      return [...available].sort(() => Math.random() - 0.5).slice(0, 2).map((t) => ({ id: t.id, name: t.name, desc: t.description, cost: t.costRP, turns: getResearchTargetTurns(t.id, colony.planetType), isRepeatable: false, repeatLevel: 0, unlocksBuilding: t.unlocksBuilding, leaderCapBonus: t.leaderCapBonus, unlockShips: techUnlockText(t.id) }));
+      return [...available].sort(() => Math.random() - 0.5).slice(0, 2).map((t) => ({ id: t.id, name: t.name, desc: t.description, cost: t.costRP, turns: getResearchTargetTurns(t.id, colony.planetType), isRepeatable: false, repeatLevel: 0, unlocksBuilding: t.unlocksBuilding, leaderCapBonus: t.leaderCapBonus, costGoods: t.costGoods, unlockShips: techUnlockText(t.id) }));
     }
     // 全部研究完：显示循环科技
     const levels = colony.techState.repeatableLevels || {};
@@ -332,7 +337,7 @@ function ColonyPanel(props: ColonyPanelProps) {
                     <p className="text-sm font-bold text-slate-300">⚡ 电能</p>
                     <p className="text-xs text-slate-500">
                       发电 {power.gen}{power.planetGenMult !== 1 ? ` (星球${(Math.round((power.planetGenMult - 1) * 100) > 0 ? '+' : '')}${Math.round((power.planetGenMult - 1) * 100)}%)` : ''}
-                      {' − '}消耗 {power.use}{power.l21Pct > 0 ? ` (L21 -${Math.round(power.l21Pct*100)}%)` : ''}{power.planetUseMult !== 1 ? ` (星球×${power.planetUseMult})` : ''}
+                      {' − '}消耗 {power.use}{power.l21Pct > 0 ? ` (L21 -${Math.round(power.l21Pct*100)}%)` : ''}{power.starUsePct > 0 ? ` (菌丝保温层 -${Math.round(power.starUsePct*100)}%)` : ''}{power.planetUseMult !== 1 ? ` (星球×${power.planetUseMult})` : ''}
                     </p>
                   </div>
                   <div className="text-right">
@@ -349,22 +354,28 @@ function ColonyPanel(props: ColonyPanelProps) {
                 {/* 发电来源明细（加成来源分解，同产出汇总口径） */}
                 {power.buildings.length > 0 && (
                   <div className="mt-2 pt-2 border-t border-slate-700/50 space-y-0.5">
-                    {power.buildings.map((b) => {
-                      const bd = getBuildingDef(b.defId);
+                    {/* **同类折叠**：同类型建筑合并成一行 `名称×N: 合计（基础合计 | 加成）`，
+                        与下面的「每回合产出」同一个口径（那边早就合并了，这里是发电漏了）。
+                        合并口径的唯一真值 = lib/colony/economy.mergePowerEntries（纯函数）。 */}
+                    {mergePowerEntries(power.buildings).map((m) => {
+                      const bd = getBuildingDef(m.defId);
                       // 来源拆解唯一真值：lib/colony/economy.getBuildingSourceBreakdown（发电与产出同一函数，
                       // 百分比一律小数 → 显示时 ×100；勿在此手写字段，否则新增加成又会漏）
                       const parts = [
-                        `基础${b.base}`,
-                        ...getBuildingSourceBreakdown(b).map((l) =>
+                        m.count > 1 ? `基础合计${m.base}` : `基础${m.base}`,
+                        ...getBuildingSourceBreakdown(m.sample).map((l) =>
                           l.pct !== 0
                             ? `${l.label}${Math.round(l.pct * 100) > 0 ? '+' : ''}${Math.round(l.pct * 100)}%`
                             : `${l.label}+${l.value}`
                         ),
                       ];
                       return (
-                        <p key={b.uid} className="text-xs text-slate-500 flex flex-wrap items-baseline gap-x-1">
-                          <span>{bd?.name || '未知建筑'}:</span>
-                          <span className="text-cyan-400">+{b.value}</span>
+                        <p key={`${m.defId}|${m.sample.uid}`} className="text-xs text-slate-500 flex flex-wrap items-baseline gap-x-1">
+                          <span>
+                            {bd?.name || '未知建筑'}
+                            {m.count > 1 ? `×${m.count}` : ''}:
+                          </span>
+                          <span className="text-cyan-400">+{m.value}</span>
                           <span className="text-slate-600">（{parts.join(' | ')}）</span>
                         </p>
                       );
@@ -528,6 +539,8 @@ function ColonyPanel(props: ColonyPanelProps) {
           // 本组件不重算（船坞没入驻 → 机库的「下单建造」会被 canBuild 挡住，这里给出同一句话的出处）
           const dockStatus = def.category === 'shipyard' ? dockStaffByUid.get(inst.uid) : undefined;
           const dockStaffWarn = dockStatus && !dockStatus.staffed ? dockStaffText(dockStatus) : '';
+          // 星产建筑：每回合吃料 / 库存 / 可维持（唯一出口 = lib/colony/starBuildings.starUpkeepView）
+          const upkeep = starUpkeepView(colony, planetGoods, def.id);
           return (
             <div key={inst.uid} className="bg-slate-900/60 border border-green-700/40 rounded-lg p-3 mb-2 flex justify-between items-center gap-3">
               <img
@@ -550,6 +563,12 @@ function ColonyPanel(props: ColonyPanelProps) {
                 {!liveOut && !dockStaffWarn && !(def.minPop > 0 && inst.assignedPop > 0 && inst.assignedPop < def.minPop) && <span className="text-sm text-slate-600 ml-2">{getBuildingEffect(def)}</span>}
                 {def.powerConsumption !== undefined && def.powerConsumption > 0 && (
                   <span className="text-sm text-amber-500 ml-2">⚡ {def.powerConsumption}</span>
+                )}
+                {/* 星产供料：可维持 <2 回合或已停摆 → 红字（N2 要求） */}
+                {upkeep && (
+                  <div className={`mt-0.5 text-xs ${upkeep.tone === 'warn' ? 'text-red-400' : 'text-cyan-300'}`}>
+                    {upkeep.text}
+                  </div>
                 )}
               </div>
               <button onClick={() => { const r = onDemolishBuilding(inst.uid); showMsg(r.message, r.success ? 'success' : 'error'); }} className="px-2 py-1 bg-red-700 hover:bg-red-600 rounded text-xs font-bold flex-shrink-0">拆除</button>
@@ -616,7 +635,20 @@ function ColonyPanel(props: ColonyPanelProps) {
                         </span>
                       );
                     })}
-                    <span className="text-slate-600">| {cost.turns}回合{planet?.buffs.buildTurnDelta ? <span className="text-slate-600"> ({def.buildTurns}+{planet.buffs.buildTurnDelta})</span> : ''}</span>
+                    {/* 星产成本（星产专属建筑才有；可用性读 planetGoods = mining.goods 唯一真值） */}
+                    {def.costGoods && Object.entries(def.costGoods).map(([goodId, need]) => {
+                      const actualNeed = need || 0;
+                      const have = planetGoods[goodId] || 0;
+                      const enough = have >= actualNeed;
+                      return (
+                        <span key={goodId} className={enough ? 'text-cyan-300' : 'text-red-400'}>
+                          {getPlanetGoodName(goodId)} {have}/{actualNeed}{!enough ? ' (不足)' : ''}
+                        </span>
+                      );
+                    })}
+                    {/* 工期只显示最终值：唯一真值 costs.getBuildingTurns 已含星球修正与育幼温室（B40）减免，
+                        拆开写 (def.buildTurns+delta) 在 B40 生效时会与实际不符 */}
+                    <span className="text-slate-600">| {cost.turns}回合</span>
                     {effMaxCount && <span className="text-slate-600">| 上限{effMaxCount} (已建{count})</span>}
                     {!effMaxCount && <span className="text-slate-600">| 已建{count}座</span>}
                     {def.minPop > 0 && (
@@ -851,6 +883,17 @@ function ColonyPanel(props: ColonyPanelProps) {
                         <span className={`text-base font-bold ${tech.isRepeatable ? 'text-pink-300' : 'text-purple-300'}`}>{tech.name}</span>
                         {tech.isRepeatable && <span className="text-xs px-1.5 py-0.5 rounded bg-pink-900/30 text-pink-400 border border-pink-700/30">循环</span>}
                         <span className="text-sm text-slate-500">{tech.turns}回合 · {tech.cost}点</span>
+                        {/* 星产消耗（星产科技 T37~T46）：不足标红并在同一行说明（用户裁定「一起显示」） */}
+                        {tech.costGoods && Object.entries(tech.costGoods).map(([goodId, need]) => {
+                          const actualNeed = need || 0;
+                          const have = planetGoods[goodId] || 0;
+                          const enough = have >= actualNeed;
+                          return (
+                            <span key={goodId} className={`text-sm ${enough ? 'text-cyan-300' : 'text-red-400'}`}>
+                              {getPlanetGoodName(goodId)} {have}/{actualNeed}{!enough ? ' (不足)' : ''}
+                            </span>
+                          );
+                        })}
                       </div>
                       <p className="text-sm text-slate-400 mb-2 leading-relaxed">{tech.desc}</p>
                       {tech.unlocksBuilding && (() => {

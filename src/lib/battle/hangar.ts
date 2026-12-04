@@ -19,6 +19,9 @@ import type { ShipCardId, ShipCardDef } from '@/types/battle';
 import { BATTLE_CARD_IDS } from '@/data/battle/cards';
 import { ALL_CARDS, compareCardOrder } from './cardIndex';
 import { BATTLE_TUNING } from '@/data/battle/tuning';
+// 「舰队被星际开采占用」的唯一判据在 mining 侧（占点在途 / 驻守 / 清剿在途）：
+// 机库与采矿共用同一份判定与同一句原因（AGENTS §三；交接文档 G1 的互斥反方向）。
+import { findMiningAssignment, miningAssignmentReason } from '@/lib/mining/miningTurn';
 // 舰船图在战斗里的出口是「卡面 320×190」与「场上横条 370×144」，机库沿用同一套图位，
 // 故复用 view.ts 的 unitArtSrc（内部已走 getThumbPath 缩略图，AGENTS 第五节：不许再写第二套命名）。
 import { unitArtSrc } from './view';
@@ -36,6 +39,13 @@ const R_NO_ENTRY = '这支队里没有这型战舰';
 const R_FULL = (n: number): string => `这支队已编满 ${n} 艘`;
 const R_NONE_LEFT = '卡库只剩 0 份可编入';
 const R_PARTIAL = (n: number): string => `卡库只剩 ${n} 份可编入`;
+
+/** 被开采占用 → 不能编成 / 改名 / 打标签 / 删除。
+ *  判定与原因都来自 mining 侧（`findMiningAssignment` / `miningAssignmentReason`），本文件不另写一份。 */
+function miningBusy(state: GameState, fleetId: string): HangarCheck | null {
+  const a = findMiningAssignment(state, fleetId);
+  return a ? { ok: false, reason: miningAssignmentReason(a) } : null;
+}
 
 // ---------------- 渲染模型 ----------------
 
@@ -82,8 +92,12 @@ export interface FleetRow {
   capacityLeft: number;
   /** 是否正在出征（= expedition.fleetId === 该队 id） */
   onExpedition: boolean;
-  /** 能否编成/打标签/删除（出征中 = false） */
+  /** 是否被开采占用（驻守矿点 / 占点在途 / 清剿在途；唯一判据 = mining.findMiningAssignment） */
+  onMining: boolean;
+  /** 能否编成/打标签/删除（出征中、或被开采占用 = false） */
   canEdit: boolean;
+  /** 不能编成/打标签/删除的中文原因（可编辑时为空串）—— UI 直接渲染，不许自己拼 */
+  canEditReason: string;
   /** 能否**改名**（唯一真值 = canRenameFleet；目前与 canEdit 同值，但**必须分开表达**：
    *  UI 的「改名」按钮只许读它 —— 早先按钮读的是 canEdit，等于把"能不能改名"寄托在
    *  另一个语义的字段上，哪天两者分叉就会出现"按钮能点但点了没用"或反之） */
@@ -255,6 +269,9 @@ export function fleetRows(state: GameState): FleetRow[] {
       counts.set(id, (counts.get(id) || 0) + 1);
     }
     const onExpedition = isFleetOnExpedition(state, f.id);
+    // 开采占用（驻守矿点 / 占点在途 / 清剿在途）：与出征同一套堵法，两个方向各挡一次。
+    // 判据与原因都来自 mining 侧那一份，**不在这里另扫 mining.sites**。
+    const mining = findMiningAssignment(state, f.id);
     // 改名可用性只认 canRenameFleet（唯一真值），**不在 UI 里另判一次**。
     // ⚠ canRenameFleet / canDeleteFleet 声明在本函数下方 —— 函数声明提升，调用合法；
     //   保持"判定区"集中在一处，比为了阅读顺序把它们前移更不容易改错。
@@ -267,7 +284,9 @@ export function fleetRows(state: GameState): FleetRow[] {
       capacity: BATTLE_TUNING.fleetSize,
       capacityLeft: capacityLeft > 0 ? capacityLeft : 0,
       onExpedition,
-      canEdit: !onExpedition,
+      onMining: !!mining,
+      canEdit: !onExpedition && !mining,
+      canEditReason: onExpedition ? R_EXPEDITION : mining ? miningAssignmentReason(mining) : '',
       canRename: rename.ok,
       renameReason: rename.reason || '',
       members: order.map((id) => {
@@ -290,6 +309,8 @@ export function canAddShip(state: GameState, fleetId: string, cardId: ShipCardId
   const fleet = state.fleets.find((f) => f.id === fleetId);
   if (!fleet) return { ok: false, reason: R_NO_FLEET };
   if (isFleetOnExpedition(state, fleetId)) return { ok: false, reason: R_EXPEDITION };
+  const busy = miningBusy(state, fleetId);
+  if (busy) return busy;
   if (fleet.shipIds.length >= BATTLE_TUNING.fleetSize) return { ok: false, reason: R_FULL(BATTLE_TUNING.fleetSize) };
   const left = availableOf(state, cardId);
   if (left <= 0) return { ok: false, reason: R_NONE_LEFT };
@@ -302,27 +323,33 @@ export function canRemoveShip(state: GameState, fleetId: string, cardId: ShipCar
   const fleet = state.fleets.find((f) => f.id === fleetId);
   if (!fleet) return { ok: false, reason: R_NO_FLEET };
   if (isFleetOnExpedition(state, fleetId)) return { ok: false, reason: R_EXPEDITION };
+  const busy = miningBusy(state, fleetId);
+  if (busy) return busy;
   if (fleet.shipIds.indexOf(cardId) < 0) return { ok: false, reason: R_NO_ENTRY };
   return { ok: true };
 }
 
-/** 能否删除该队（出征中不能删：删了出征会停在 0 回合永不开战） */
+/** 能否删除该队（出征中 / 开采占用中不能删：删了出征会停在 0 回合永不开战，驻守也会留下悬空 id） */
 export function canDeleteFleet(state: GameState, fleetId: string): HangarCheck {
   const fleet = state.fleets.find((f) => f.id === fleetId);
   if (!fleet) return { ok: false, reason: R_NO_FLEET };
   if (isFleetOnExpedition(state, fleetId)) return { ok: false, reason: R_EXPEDITION };
+  const busy = miningBusy(state, fleetId);
+  if (busy) return busy;
   return { ok: true };
 }
 
-/** 能否切换该队的防守标签（出征中不能打标签；反向由 canStartExpedition 挡） */
+/** 能否切换该队的防守标签（出征中 / 开采占用中不能打标签；反向由 canStartExpedition / canUseFleetForMining 挡） */
 export function canToggleDefending(state: GameState, fleetId: string): HangarCheck {
   const fleet = state.fleets.find((f) => f.id === fleetId);
   if (!fleet) return { ok: false, reason: R_NO_FLEET };
   if (isFleetOnExpedition(state, fleetId)) return { ok: false, reason: R_EXPEDITION };
+  const busy = miningBusy(state, fleetId);
+  if (busy) return busy;
   return { ok: true };
 }
 
-/** 能否改名（改名也归"编成/操作"，出征中一律不许动） */
+/** 能否改名（改名也归"编成/操作"，出征中 / 开采占用中一律不许动） */
 export function canRenameFleet(state: GameState, fleetId: string): HangarCheck {
   return canDeleteFleet(state, fleetId);
 }

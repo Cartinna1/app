@@ -39,7 +39,8 @@ import type { Colony } from '@/types/colony';
 import type { BattleRarity, ShipCardDef, ShipCardId } from '@/types/battle';
 import { BATTLE_CARD_IDS } from '@/data/battle/cards';
 import { ALL_CARDS, compareCardOrder } from './cardIndex';
-import { getBuildingDef } from '@/data/colony/buildings';
+import { getBuildingDef, BUILDING_SAND_REFINERY, BUILDING_SALT_REFINERY } from '@/data/colony/buildings';
+import { isStarBuildingActive, STAR_BUILDING_COST_PCT } from '@/lib/colony/starBuildings';
 import { getTechById } from '@/data/colony/techs';
 import { RESOURCE_LABELS } from '@/data/colony/expeditions';
 import { firstMissing, flattenCost, refundFromPaid } from '@/lib/turn/resourceCost';
@@ -52,8 +53,18 @@ import { seriesGroups } from '@/lib/battle/seriesFilter';
 
 // ---------------- 数值锚点（唯一真值；改数值只改这一段） ----------------
 
-/** 同时建造数上限（§8.3「每座船坞同时可建造 2 艘」/ §11 #5） */
+/** 同时建造数上限（基础值；§8.3「每座船坞同时可建造 2 艘」/ §11 #5） */
 export const MAX_CONCURRENT_BUILDS = 2;
+
+/** **本局**同时建造数上限（唯一真值）：基础 2 + 「棱砂精炼厂」（B38）生效时 +1。
+ *
+ *  ⚠ 读取点必须全部走本函数（AGENTS 第三节）：① 入队"是否立即开工"（`enqueueStartsNow`）；
+ *    ② 回合补位（`advanceQueue` 的第 4 参，由 `useTurn` 传本函数的值）；③ 面板显示与空闲格（`queueView`）。
+ *    任何一处还读常量 `MAX_CONCURRENT_BUILDS` 都会出现"面板显示 3 格、实际只开 2 格"。
+ *  ⚠ 生效判据 = `lib/colony/starBuildings.isStarBuildingActive`（已建成 + 已入驻 + 本回合星产供料到位）。 */
+export function maxConcurrentBuilds(state: GameState): number {
+  return MAX_CONCURRENT_BUILDS + (isStarBuildingActive(leadShip(state)?.colony, BUILDING_SAND_REFINERY) ? 1 : 0);
+}
 
 /** 可建造的三级船坞建筑 id（与 data/colony/buildings.ts 的 B32/B33/B34 一一对应） */
 export const SHIPYARD_BUILDING_TIERS: readonly string[] = ['B32', 'B33', 'B34'];
@@ -315,12 +326,17 @@ export function buildTurns(cardId: ShipCardId): number {
  * `flattenCost` / `canAfford` / `firstMissing` / `payCost`（与殖民地建造、远征支付同一套）。
  * 每项分别向上取整（不出现小数资源）。
  */
-export function buildCost(cardId: ShipCardId): { gold: number; alloy: number; materials: Record<string, number> } {
+export function buildCost(
+  cardId: ShipCardId,
+  /** 殖民地（星产建筑「盐化精炼厂」B39 生效时造船成本 −10%）。缺省 = 不减免（纯逻辑测试可不传） */
+  colony?: Colony,
+): { gold: number; alloy: number; materials: Record<string, number> } {
   const card = defOf(cardId);
   if (!card) return { gold: 0, alloy: 0, materials: {} };
   const base = RARITY_BASELINE[card.rarity];
   if (!base) return { gold: 0, alloy: 0, materials: {} };
-  const k = cardCoefficient(card);
+  const starMult = isStarBuildingActive(colony, BUILDING_SALT_REFINERY) ? 1 - STAR_BUILDING_COST_PCT : 1;
+  const k = cardCoefficient(card) * starMult;
   const materials: Record<string, number> = {};
   for (const [matId, amount] of Object.entries(base.materials)) {
     materials[matId] = Math.ceil(amount * k);
@@ -573,7 +589,7 @@ export function canBuild(state: GameState, cardId: ShipCardId): { ok: boolean; r
   const ship = leadShip(state);
   const colony = ship?.colony;
   if (!ship || !colony) return { ok: false, reason: '还没有殖民地 —— 先在星图的星球上建立殖民地，再建造船坞' };
-  const cost = flattenCost(buildCost(cardId));
+  const cost = flattenCost(buildCost(cardId, colony));
   const missing = firstMissing(ship, colony, cost);
   if (missing) return { ok: false, reason: missing };
   return { ok: true };
@@ -590,8 +606,8 @@ export function canEnqueue(state: GameState, cardId: ShipCardId): { ok: boolean;
   return canBuild(state, cardId);
 }
 
-function enqueueStartsNow(_state: GameState, queue: BuildQueueItem[]): boolean {
-  return activeBuildCount(queue) < MAX_CONCURRENT_BUILDS;
+function enqueueStartsNow(state: GameState, queue: BuildQueueItem[]): boolean {
+  return activeBuildCount(queue) < maxConcurrentBuilds(state);
 }
 
 /**
@@ -603,7 +619,7 @@ export function enqueueBuild(
   queue: BuildQueueItem[],
   cardId: ShipCardId,
 ): { queue: BuildQueueItem[]; started: boolean } {
-  const cost = buildCost(cardId);
+  const cost = buildCost(cardId, state.ships[0]?.colony);
   const full = { gold: cost.gold || 0, alloy: cost.alloy || 0, materials: { ...(cost.materials || {}) } };
   const started = enqueueStartsNow(state, queue);
   const item: BuildQueueItem = {
@@ -655,6 +671,9 @@ export function advanceQueue(
   queue: BuildQueueItem[],
   dockLv: number,
   staffed = true,
+  /** 本局同时建造数上限（唯一真值 = `maxConcurrentBuilds(state)`；由 `useTurn` 传入）。
+   *  缺省用基础值，仅方便纯逻辑测试；**生产路径必须传**，否则 B38 会"显示 3 格实际 2 格"。 */
+  maxConcurrent = MAX_CONCURRENT_BUILDS,
 ): { queue: BuildQueueItem[]; completed: ShipCardId[]; cancelled: BuildQueueItem[] } {
   // ① 船坞没了 → 全部作废（退料交给调用方，复用 buildRefund，不在这里算比例）
   if (dockLv <= 0) {
@@ -675,7 +694,7 @@ export function advanceQueue(
 
   // ② 补位：同时位空出、船坞在、且**有人入驻**，才把最前面的排队项依次开工（本回合只开工、不走工期）
   const canStart = dockLv > 0 && staffed;
-  let slots = Math.max(0, MAX_CONCURRENT_BUILDS - activeBuildCount(afterTick));
+  let slots = Math.max(0, maxConcurrent - activeBuildCount(afterTick));
   const next = afterTick.map((item) => {
     if (canStart && !item.active && slots > 0) {
       slots -= 1;
@@ -722,11 +741,13 @@ export function queueView(state: GameState): BuildQueueView {
     else waiting.push(row);
   });
   const level = dockLevel(state);
+  // 同时建造上限的唯一真值（含棱砂精炼厂 B38 的 +1）；面板与空闲格同源，避免"显示 3 格实际 2 格"
+  const maxConcurrent = maxConcurrentBuilds(state);
   return {
     building,
     waiting,
-    maxConcurrent: MAX_CONCURRENT_BUILDS,
-    freeSlots: Math.max(0, MAX_CONCURRENT_BUILDS - building.length),
+    maxConcurrent,
+    freeSlots: Math.max(0, maxConcurrent - building.length),
     hasDock: level > 0,
     dockLevel: level,
   };
@@ -873,7 +894,7 @@ export function shipyardView(state: GameState): ShipyardView {
       artSrc: cardArtSrc(id),
       dockLevel: requiredDockLevel(id),
       techName: tech ? tech.name : null,
-      price: buildCost(id),
+      price: buildCost(id, colony),
       turns: buildTurns(id),
       ok: check.ok,
       reason: check.reason,

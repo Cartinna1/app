@@ -11,6 +11,9 @@ import { FACTIONS, getReputationTier } from '@/data/factions';
 import { RELIC_BARGAIN_AI, RELIC_ANTI_MONOPOLY, RELIC_ARBITRAGE_NOTE } from '@/data/relics';
 import { MODULE_TRADE_HUB } from '@/data/modules';
 import { BLACK_MARKET_DEFAULT } from '@/data/exchangeRates';
+import type { Colony } from '@/types/colony';
+import { BUILDING_TIDE_TRADE } from '@/data/colony/buildings';
+import { isStarBuildingActive, STAR_TRADE_SELL_PCT } from '@/lib/colony/starBuildings';
 
 /** 特产买入单价（分步向上取整：声望折扣/加价 → 涨价 buff → 讨价还价 AI 9 折） */
 export function getSpecialtyBuyUnitPrice(
@@ -60,17 +63,43 @@ export function getBlackMarketMaxQty(
   return Math.max(0, Math.floor(gold / unit));
 }
 
-/** 特产卖出总收益（收购价 × 数量 × 反垄断 × 套利凭证 × 贸易枢纽 × 售出 buff，**末尾一次 round**）
- *  收购单价由调用方用 getSellPrice 先算好传入（本函数只负责加成与取整） */
+/** 星产卖出单价（**唯一真值**）：`basePrice × 距离/政策/波动乘数 × 声望修正`。
+ *  · 口径（docs/04 §12.5 I5）：星产**受声望与距离折价**，但**不受特产 buff / 遗物 / 套装影响** ——
+ *    所以它是与 `getSpecialtySellRevenue` **分开的一条计算**，不要合并进那个乘区。
+ *  · 声望修正直接取 `getReputationTier(rep).discount`：正数 → 卖得更贵（友善以上），
+ *    负数 → 被压价（敌意 −40% / 不信任 −20%），与买价的折扣表**同一张表**（不另造一套）。
+ *  · `sellMultiplier` = `state.factionSellMultipliers[当前停靠势力]`（距离×政策×波动，已钳上限）；
+ *    没有势力 / 缺省时按 1 处理（= 基准价）。 */
+export function getPlanetGoodSellUnitPrice(
+  basePrice: number,
+  reputation: number,
+  sellMultiplier: number,
+): number {
+  const mult = sellMultiplier > 0 ? sellMultiplier : 1;
+  const repFix = 1 + getReputationTier(reputation).discount;
+  return Math.max(0, Math.round(basePrice * mult * repFix));
+}
+
+/** 星产卖出总收益 = 单价 × 数量（**显示与结算同源**：先算单价再乘数量，不再二次取整，
+ *  否则会出现"面板显示 +N、实收 N±1"的经典分叉）。 */
+export function getPlanetGoodSellRevenue(unitPrice: number, qty: number): number {
+  return Math.max(0, Math.round(unitPrice) * Math.max(0, Math.floor(qty)));
+}
+
+/** 特产卖出总收益（收购价 × 数量 × 反垄断 × 套利凭证 × 贸易枢纽 × 潮汐贸易站 × 售出 buff，**末尾一次 round**）
+ *  收购单价由调用方用 getSellPrice 先算好传入（本函数只负责加成与取整）。
+ *  `colony` = 殖民地（星产建筑「潮汐贸易站」B36 生效时 +10%；缺省 = 不加成，旧调用点不受影响）。 */
 export function getSpecialtySellRevenue(
   qty: number,
   unitSellPrice: number,
   sellBuffMult: number,
   relicIds: string[],
-  moduleIds: string[]
+  moduleIds: string[],
+  colony?: Colony
 ): number {
   const relicBonus = relicIds.includes(RELIC_ANTI_MONOPOLY) ? 1.1 : 1;
   const arbitrageBonus = relicIds.includes(RELIC_ARBITRAGE_NOTE) ? 1.05 : 1;
   const tradeHubBonus = moduleIds.includes(MODULE_TRADE_HUB) ? 1.15 : 1;
-  return Math.round(unitSellPrice * qty * relicBonus * arbitrageBonus * tradeHubBonus * sellBuffMult);
+  const starBonus = isStarBuildingActive(colony, BUILDING_TIDE_TRADE) ? 1 + STAR_TRADE_SELL_PCT : 1;
+  return Math.round(unitSellPrice * qty * relicBonus * arbitrageBonus * tradeHubBonus * starBonus * sellBuffMult);
 }

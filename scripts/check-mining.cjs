@@ -331,6 +331,9 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const colonyAbandon = D(colonyClaimed, { type: 'ABANDON_MINING', nodeId: 'c_ocean' });
   check(colonyAbandon.mining.sites.c_ocean.source === 'colony' && colonyAbandon.mining.sites.c_ocean.state === 'normal',
     '殖民地矿点不能弃占（source 仍为 colony、仍产）');
+  // H5：在途期间不能弃占（与出征"在途不可取消"同口径）
+  const abandonInTransit = D(claimed, { type: 'ABANDON_MINING', nodeId: 'c_polar' });
+  check(abandonInTransit.mining.sites.c_polar.state === 'deploying', '在途期间不能弃占（reducer 守卫）');
 
   // 卖星产：数量与上限同源、超量只卖持有的
   const withGoods = {
@@ -428,6 +431,10 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check(/星产 \d+\/\d+/.test(miningStockText(viewState)), 'stockText 形如「星产 n/m」', miningStockText(viewState));
   const tradeRows = planetGoodTradeRows(withGoods);
   check(tradeRows.length === 1 && tradeRows[0].sellable === 5 && tradeRows[0].amount === 5, 'tradeRows 的 amount / sellable 都等于仓库数量');
+  // H5：在途矿点的渲染模型里不出现「弃占」按钮（与 reducer 守卫同口径）
+  const depRow = miningOverview({ ...mk(), mining: MT.startDeploy(mk().mining, 'c_polar', 'fl-1', 3) })
+    .rows.find((r) => r.nodeId === 'c_polar');
+  check(!!depRow && depRow.secondary.every((s) => s.kind !== 'abandon'), '在途矿点不显示「弃占」（H5）');
 
   // ============ ⑭ 下一回合预告（H2） ============
   console.log('\n=== ⑭ 下一回合预告接入 ===');
@@ -516,6 +523,418 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check(/<MiningSection/.test(hangarSrc), '机库总览挂载 MiningSection');
   const screenSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/components/GameScreen.tsx'), 'utf8');
   check(/onClaimMining=\{onClaimMining\}/.test(screenSrc), 'GameScreen 把 onClaimMining 传给机库');
+
+  // ============ ⑯ 舰队可用性（用户 2026-12-04 两条规则） ============
+  console.log('\n=== ⑯ 舰队可用性（防守标签 / 一队只能守一处） ===');
+  // ① 带防守标签的舰队不能占点
+  const defendState = mk();
+  defendState.fleets = [{ id: 'fl-d', name: '守家队', shipIds: ['i1'], defending: true }];
+  check(MT.canUseFleetForMining(defendState, 'fl-d').ok === false, '带防守标签 → 不能派去开采');
+  check(/防守标签/.test(MT.canUseFleetForMining(defendState, 'fl-d').reason || ''), '原因写明"防守标签"');
+  const defendClaim = D(defendState, { type: 'CLAIM_MINING', nodeId: 'c_polar', fleetId: 'fl-d' });
+  check(defendClaim.mining.sites.c_polar.state === 'unclaimed', '带防守标签的舰队 → 占点被拒（状态不变）');
+  check(defendClaim.ships[0].gold === defendState.ships[0].gold, '被拒时不扣 15000');
+
+  // ② 同一支舰队不能同时挂在两个矿点（占点在途 / 驻守 / 清剿在途 三种占用都算）
+  const busyState = mk();
+  busyState.mining = MT.startDeploy(busyState.mining, 'c_polar', 'fl-1', 3);
+  check(MT.canUseFleetForMining(busyState, 'fl-1').ok === false, '已在占点在途 → 不能再派');
+  check(MT.canUseFleetForMining(busyState, 'fl-1', 'c_polar').ok === true, '**同一个矿点**允许（重新部署 / 清剿自己）');
+  const secondClaim = D(busyState, { type: 'CLAIM_MINING', nodeId: 'c_ruin', fleetId: 'fl-1' });
+  check(secondClaim.mining.sites.c_ruin.state === 'unclaimed', '同一舰队占第二个矿点 → 被拒');
+  check(secondClaim.ships[0].gold === busyState.ships[0].gold, '被拒时不扣钱');
+
+  const garrisedState = mk();
+  garrisedState.mining = {
+    ...garrisedState.mining,
+    sites: { ...garrisedState.mining.sites, c_ruin: { ...MT.createEmptySite(), state: 'normal', source: 'claimed', garrisonFleetId: 'fl-1' } },
+  };
+  check(MT.canUseFleetForMining(garrisedState, 'fl-1').ok === false, '已在别处驻守 → 不能再派');
+  check(/一支舰队只能守一处/.test(MT.canUseFleetForMining(garrisedState, 'fl-1').reason || ''), '原因写明"只能守一处"');
+
+  // ③ 出征中的舰队不能派
+  const onExpState = mk();
+  onExpState.expedition = { bossId: 'b1', fleetId: 'fl-1', turnsRemaining: 3, fleetName: '舰队 1' };
+  check(MT.canUseFleetForMining(onExpState, 'fl-1').ok === false, '出征中的舰队 → 不能派去开采');
+
+  // ④ 渲染模型把"可派 / 不可派 + 原因"下发（UI 不自己判）
+  const viewFleetState = mk({ mining: MT.refreshColonySite(mk().mining, 'c_ocean') });
+  viewFleetState.fleets = [
+    { id: 'fl-ok', name: '开采队', shipIds: ['i1'], defending: false },
+    { id: 'fl-def', name: '守家队', shipIds: ['i1'], defending: true },
+  ];
+  const viewFleets = miningOverview(viewFleetState).fleets;
+  check(viewFleets.length === 2, 'miningOverview 下发 2 支舰队');
+  check(viewFleets.find((f) => f.id === 'fl-ok').ok === true, '可派舰队 ok=true');
+  const defOpt = viewFleets.find((f) => f.id === 'fl-def');
+  check(defOpt.ok === false && !!defOpt.reason, '不可派舰队带中文原因', defOpt.reason);
+
+  // ============ ⑰ 互斥反方向（G1：被开采占用的舰队不能出征 / 打防守标签 / 编成） ============
+  console.log('\n=== ⑰ 互斥反方向（G1） ===');
+  const { canStartExpedition } = await import('@/lib/battle/expedition');
+  const { canToggleDefending, canDeleteFleet, canRenameFleet, canAddShip, canRemoveShip, fleetRows } =
+    await import('@/lib/battle/hangar');
+
+  // 用真实状态（有殖民地 + 已探明老巢 e06=b1），保证 canStartExpedition 的前置检查都过得去
+  const g1Base = mk();
+  g1Base.ships = [{
+    ...g1Base.ships[0],
+    galaxy: { ...(g1Base.ships[0].galaxy || {}), visitedNodes: ['c_ocean', 'c_polar', 'c_ruin', 'e06'] },
+  }];
+  const withSite = (site) => ({
+    ...g1Base,
+    mining: { ...g1Base.mining, sites: { ...g1Base.mining.sites, ...site } },
+  });
+  const garrisonSite = { ...MT.createEmptySite(), state: 'normal', source: 'claimed', garrisonFleetId: 'fl-1' };
+  const deploySite = { ...MT.createEmptySite(), state: 'deploying', source: 'claimed', deployTurnsLeft: 3, deployFleetId: 'fl-1' };
+  const rescueSite = { ...MT.createEmptySite(), state: 'halted', source: 'claimed', rescueTurnsLeft: 1, rescueFleetId: 'fl-1' };
+  const gGarrison = withSite({ c_ruin: garrisonSite });
+  const gDeploy = withSite({ c_ruin: deploySite });
+  const gRescue = withSite({ c_ruin: rescueSite });
+
+  // 判据本身（唯一真值 = mining.findMiningAssignment）
+  check(MT.findMiningAssignment(gGarrison, 'fl-1')?.kind === 'garrison', 'findMiningAssignment 认出驻守');
+  check(MT.findMiningAssignment(gDeploy, 'fl-1')?.kind === 'deploy', 'findMiningAssignment 认出占点在途');
+  check(MT.findMiningAssignment(gRescue, 'fl-1')?.kind === 'rescue', 'findMiningAssignment 认出清剿在途');
+  check(MT.findMiningAssignment(g1Base, 'fl-1') === null, '没有被开采占用 → null');
+  check(!!MT.miningAssignmentReason(MT.findMiningAssignment(gGarrison, 'fl-1')), '占用原因非空');
+
+  // ① 出征（canStartExpedition + reducer 守卫两条路）
+  const expGarrison = canStartExpedition(gGarrison, 'b1', 'fl-1');
+  check(expGarrison.ok === false, '驻守矿点的舰队 → 不能出征');
+  check(/驻守|召回/.test(expGarrison.reason || ''), '出征被拒的原因写明驻守 / 召回', expGarrison.reason);
+  check(canStartExpedition(gDeploy, 'b1', 'fl-1').ok === false, '占点在途的舰队 → 不能出征');
+  check(canStartExpedition(gRescue, 'b1', 'fl-1').ok === false, '清剿在途的舰队 → 不能出征');
+  check(canStartExpedition(g1Base, 'b1', 'fl-1').ok === true, '对照：没被占用的舰队 → 可以出征',
+    JSON.stringify(canStartExpedition(g1Base, 'b1', 'fl-1')));
+  const startExp = D(gGarrison, { type: 'START_EXPEDITION', bossId: 'b1', fleetId: 'fl-1', turns: 5 });
+  check(startExp.expedition === null, 'START_EXPEDITION 被 reducer 守卫拒绝（不会偷偷出发）');
+
+  // ② 防守标签（CAN 与 reducer 两条路）
+  check(canToggleDefending(gGarrison, 'fl-1').ok === false, '驻守矿点的舰队 → 不能打防守标签');
+  check(/驻守/.test(canToggleDefending(gGarrison, 'fl-1').reason || ''), '打标签被拒的原因写明驻守');
+  const toggled = D(gGarrison, { type: 'TOGGLE_FLEET_DEFENDING', fleetId: 'fl-1' });
+  check(toggled.fleets[0].defending === false, 'TOGGLE_FLEET_DEFENDING 被 reducer 守卫拒绝');
+  check(canToggleDefending(g1Base, 'fl-1').ok === true, '对照：没被占用的舰队 → 可以打标签');
+
+  // ③ 编成 / 改名 / 删除
+  check(canAddShip(gGarrison, 'fl-1', 'i1').ok === false, '驻守矿点的舰队 → 不能编入战舰');
+  check(canRemoveShip(gGarrison, 'fl-1', 'i1').ok === false, '驻守矿点的舰队 → 不能卸下战舰');
+  check(canDeleteFleet(gGarrison, 'fl-1').ok === false, '驻守矿点的舰队 → 不能删除');
+  check(canRenameFleet(gGarrison, 'fl-1').ok === false, '驻守矿点的舰队 → 不能改名');
+  const deleted = D(gGarrison, { type: 'DELETE_BATTLE_FLEET', fleetId: 'fl-1' });
+  check(deleted.fleets.length === 1, 'DELETE_BATTLE_FLEET 被 reducer 守卫拒绝（舰队还在）');
+
+  // ④ 渲染模型：canEdit=false + 原因（UI 直接渲染，不许自己拼）
+  const rowsG1 = fleetRows(gGarrison);
+  check(rowsG1.length === 1 && rowsG1[0].canEdit === false, 'FleetRow.canEdit = false（开采中）');
+  check(!!rowsG1[0].canEditReason, 'FleetRow.canEditReason 非空', rowsG1[0].canEditReason);
+  check(rowsG1[0].onMining === true, 'FleetRow.onMining = true');
+  const rowsFree = fleetRows(g1Base);
+  check(rowsFree[0].canEdit === true && rowsFree[0].canEditReason === '' && rowsFree[0].onMining === false,
+    '对照：没被占用的舰队 → canEdit 仍为 true、无原因');
+
+  // ⑤ 静态断言：判定只有一份（战斗侧读 mining 侧的函数，不许自己扫 mining.sites）
+  const expSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/lib/battle/expedition.ts'), 'utf8');
+  check(/findMiningAssignment/.test(expSrc), 'canStartExpedition 读 mining.findMiningAssignment');
+  const hangarSrc2 = fs.readFileSync(pathMod.join(ROOT2, 'src/lib/battle/hangar.ts'), 'utf8');
+  check(/findMiningAssignment/.test(hangarSrc2), 'hangar 的 canEdit / canToggleDefending 读同一个判定');
+  check(/findMiningAssignment\(state, fleetId\)/.test(reducerSrc), 'reducer 的 START_EXPEDITION 也读同一个判定');
+
+  // ============ ⑱ 资源收支星产行（L2 / H1）+ 星产计入总资产（L3 / §12.7 S1） ============
+  console.log('\n=== ⑱ 资源收支星产行 + 总资产 ===');
+  const { miningIncomeView } = await import('@/lib/mining/miningView');
+  const { getShipTotalAssets } = await import('@/lib/game/assets');
+
+  // 殖民地 c_ocean（潮髓 3~5，殖民地 +1 → 4~6）+ 占有的 c_polar（寒晶 2~4）
+  const incomeState = {
+    ...mk(),
+    mining: {
+      ...mk().mining,
+      sites: {
+        ...mk().mining.sites,
+        c_ocean: { ...MT.createEmptySite(), state: 'normal', source: 'colony' },
+        c_polar: { ...MT.createEmptySite(), state: 'normal', source: 'claimed' },
+      },
+    },
+  };
+  const inc = miningIncomeView(incomeState);
+  check(inc.show === true, '有在产矿点 → 显示星产产出行');
+  check(inc.min === 4 + 2 && inc.max === 6 + 4, '区间 = 潮髓(4~6) + 寒晶(2~4)', `${inc.min}~${inc.max}`);
+  check(/6~10 \/ 回合/.test(inc.rangeText), 'rangeText = 合计区间「6~10 / 回合」', inc.rangeText);
+  check(/潮髓/.test(inc.detailText) && /寒晶/.test(inc.detailText), '明细写出每种星产', inc.detailText);
+  check(miningIncomeView(mk()).show === false, '没有在产矿点 → 不显示该行');
+
+  const frostCap = PG.getPlanetGood('frost_crystal').stockCap;
+  const tideCap = PG.getPlanetGood('tide_marrow').stockCap;
+  const incCap = miningIncomeView({
+    ...incomeState,
+    mining: { ...incomeState.mining, goods: { ...PG.createEmptyPlanetGoods(), frost_crystal: frostCap } },
+  });
+  check(incCap.cappedSites === 1 && incCap.min === 4, '仓满矿点不计入产出区间', `${incCap.min}~${incCap.max}`);
+  check(/仓满暂停/.test(incCap.detailText), '明细标出仓满暂停', incCap.detailText);
+  const incAllCap = miningIncomeView({
+    ...incomeState,
+    mining: {
+      ...incomeState.mining,
+      goods: { ...PG.createEmptyPlanetGoods(), frost_crystal: frostCap, tide_marrow: tideCap },
+    },
+  });
+  check(/全部仓满暂停/.test(incAllCap.rangeText), '全部仓满 → 区间文案写「全部仓满暂停」', incAllCap.rangeText);
+
+  // 总资产：星产按 basePrice 计入（§12.7 S1 用户裁定「算」）
+  const assetShip = { ...realBase.ships[0], gold: 1000, loans: [], stockHoldings: {}, materials: {}, products: [] };
+  const assetsNoGoods = getShipTotalAssets(assetShip, [], [], []);
+  const assetsWithGoods = getShipTotalAssets(assetShip, [], [], [], { frost_crystal: 3, ruin_core: 2 });
+  check(assetsNoGoods === 1000, '没有星产 → 总资产 = 金币');
+  check(assetsWithGoods === 1000 + PG.getPlanetGood('frost_crystal').basePrice * 3 + PG.getPlanetGood('ruin_core').basePrice * 2,
+    '星产按 basePrice 计入总资产', String(assetsWithGoods));
+  check(getShipTotalAssets(assetShip, [], [], [], {}) === assetsNoGoods, '缺省星产参数不影响旧口径');
+
+  // 接线静态断言：结算与总览都必须把 mining.goods 传进去（否则"算"等于没算）
+  check(/processShipTurn\([^)]*prev\.mining\.goods/.test(useTurnSrc), 'useTurn 把 mining.goods 传给 processShipTurn（股息同口径）');
+  check(/getShipTotalAssets\([^)]*gameState\.mining\.goods/.test(gameStateSrc), 'useGameState 的总资产含星产');
+
+  // ============ ⑲ M2：10 座建筑 B35~B44 + 10 个科技 T37~T46 + 每回合吃料 + 效果 ============
+  console.log('\n=== ⑲ M2 建筑与科技 ===');
+  const SB = await import('@/lib/colony/starBuildings');
+  const BD = await import('@/data/colony/buildings');
+  const TH = await import('@/data/colony/techs');
+  const SY = await import('@/lib/battle/shipyard');
+  const EN = await import('@/lib/battle/engine');
+  const MR = await import('@/lib/battle/miningRaid');
+  const TP = await import('@/lib/turn/tradePrice');
+  const { BATTLE_CARD_IDS } = await import('@/data/battle/cards');
+
+  // ---- 数据：建筑 / 科技 / 消耗表 ----
+  const starIds = PG.PLANET_GOODS.map((g) => g.buildingId);
+  check(starIds.every((id) => !!BD.getBuildingDef(id)), '10 座星产建筑都已落数据', starIds.filter((id) => !BD.getBuildingDef(id)).join(','));
+  check(BD.FULL_BUILDINGS.filter((b) => /^B(3[5-9]|4[0-4])$/.test(b.id)).length === 10, 'B35~B44 连续 10 座');
+  const starDefs = PG.PLANET_GOODS.map((g) => BD.getBuildingDef(g.buildingId));
+  check(starDefs.every((d) => d.category === 'functional'), '全部落在「功能」分组（不新增分组）');
+  check(starDefs.every((d) => d.maxCount === 1), '每座 maxCount = 1');
+  check(starDefs.every((d) => d.minPop >= 1 && d.minPop <= 4 && d.maxPop >= d.minPop), '入驻 1~4 人');
+  check(starDefs.every((d) => (d.powerConsumption || 0) >= 4 && (d.powerConsumption || 0) <= 12), '耗电 4~12');
+  check(starDefs.every((d) => d.buildTurns >= 3 && d.buildTurns <= 5), '工期 3~5 回合');
+  check(starDefs.every((d) => d.costGold >= 40000 && d.costGold <= 60000), '金币 40k~60k');
+  check(starDefs.every((d) => (d.costAlloy || 0) >= 200 && (d.costAlloy || 0) <= 400), '合金 200~400');
+  check(starDefs.every((d) => !!d.costGoods && Object.keys(d.costGoods).length === 1), '每座都带星产造价（costGoods）');
+  check(PG.PLANET_GOODS.every((g) => {
+    const d = BD.getBuildingDef(g.buildingId);
+    return d && d.requiresTech === g.techId && !!d.costGoods[g.id];
+  }), '建筑 ↔ 星产 ↔ 科技 一一对应（requiresTech / costGoods 都指对）');
+  check(starDefs.every((d) => BD.getBuildingEffect(d) !== '功能建筑'), '建筑效果文案已登记（不是「功能建筑」占位）');
+
+  check(TH.ALL_TECHS.filter((t) => /^T(3[7-9]|4[0-6])$/.test(t.id)).length === 10, 'T37~T46 连续 10 个科技');
+  check(PG.PLANET_GOODS.every((g) => {
+    const t = TH.getTechById(g.techId);
+    return t && t.unlocksBuilding === g.buildingId && !!t.costGoods && !!t.costGoods[g.id];
+  }), '科技 ↔ 建筑 ↔ 星产 一一对应（unlocksBuilding / costGoods 都指对）');
+  check(TH.getTechById('T46').prerequisites.join(',') === 'T37,T43', 'T46 前置 = T37 + T43（最深）');
+  check(TH.getTechById('T43').prerequisites.join(',') === 'T4,T41', 'T43 前置 = T4 + T41');
+  const techDescBad = TH.ALL_TECHS.filter((t) => /^T(3[7-9]|4[0-6])$/.test(t.id) && !/^".*"$/.test(t.description));
+  check(techDescBad.length === 0, '星产科技描述只保留引号台词', techDescBad.map((t) => t.id).join(','));
+
+  // 每回合消耗 = 产出区间下位中位数（§15.2 表逐格一致）
+  const upkeepTable = Object.fromEntries(SB.STAR_BUILDINGS.map((b) => [b.defId, b.perTurn]));
+  const upkeepExpected = { B35: 3, B36: 4, B37: 4, B38: 2, B39: 2, B40: 5, B41: 3, B42: 4, B43: 2, B44: 1 };
+  check(Object.keys(upkeepExpected).every((k) => upkeepTable[k] === upkeepExpected[k]),
+    '每回合消耗 = §15.2 定稿表', JSON.stringify(upkeepTable));
+
+  // ---- 效果生效闸门（建成 + 入驻 + 本回合供料） ----
+  const col = (buildings, over = {}) => ({ ...mk().ships[0].colony, planetType: null, buildings, ...over });
+  const inst = (defId, assignedPop = 10, extra = {}) => ({ defId, uid: 'u-' + defId, assignedPop, buildProgress: 9, active: true, ...extra });
+  check(SB.isStarBuildingActive(col([inst('B38')]), 'B38') === true, 'B38 建成 + 入驻 + 未停摆 → 生效');
+  check(SB.isStarBuildingActive(col([inst('B38', 0)]), 'B38') === false, '没入驻 → 不生效');
+  check(SB.isStarBuildingActive(col([inst('B38', 10, { starved: true })]), 'B38') === false, '停摆（starved）→ 不生效');
+  check(SB.isStarBuildingActive(col([]), 'B38') === false, '没建成 → 不生效');
+  check(SB.isStarBuildingActive(undefined, 'B38') === false, '没有殖民地 → 不生效（不抛错）');
+
+  // ---- B38：船坞同时建造 +1（三处读取统一到一个函数） ----
+  const mkWithColony = (buildings) => {
+    const base = mk();
+    return { ...base, ships: [{ ...base.ships[0], colony: col(buildings) }] };
+  };
+  check(SY.maxConcurrentBuilds(mkWithColony([])) === 2, '没有 B38 → 同时建造 2');
+  check(SY.maxConcurrentBuilds(mkWithColony([inst('B38')])) === 3, 'B38 生效 → 同时建造 3');
+  check(SY.maxConcurrentBuilds(mkWithColony([inst('B38', 10, { starved: true })])) === 2, 'B38 停摆 → 回到 2');
+  check(SY.queueView(mkWithColony([inst('B38')])).maxConcurrent === 3, 'queueView 的下限与函数同源（面板显示 3 格）');
+  const waitingQueue = BATTLE_CARD_IDS.slice(0, 4).map((cardId) => ({
+    cardId, active: false, turnsLeft: SY.buildTurns(cardId), cost: { gold: 0, alloy: 0, materials: {} },
+  }));
+  const adv2 = SY.advanceQueue(waitingQueue, 1, true, SY.maxConcurrentBuilds(mkWithColony([])));
+  const adv3 = SY.advanceQueue(waitingQueue, 1, true, SY.maxConcurrentBuilds(mkWithColony([inst('B38')])));
+  check(adv2.queue.filter((q) => q.active).length === 2, '补位：上限 2 时只开工 2 艘');
+  check(adv3.queue.filter((q) => q.active).length === 3, '补位：B38 生效时开工 3 艘（不会"显示 3 格实际 2 格"）');
+
+  // ---- B39：建筑 / 造船成本 −10%；B40：建筑工期 −1 ----
+  const baseCost = (await import('@/lib/colony/costs')).getBuildingCostProfile;
+  const b37 = BD.getBuildingDef('B37');
+  const costPlain = baseCost(b37, col([]));
+  const costB39 = baseCost(b37, col([inst('B39')]));
+  check(costPlain.gold === b37.costGold, '无 B39 → 造价 = 基础价', String(costPlain.gold));
+  check(costB39.gold === Math.ceil(b37.costGold * 0.9), 'B39 生效 → 金币造价 −10%', String(costB39.gold));
+  check(costB39.alloy === Math.ceil((b37.costAlloy || 0) * 0.9), 'B39 生效 → 合金造价 −10%');
+  check(baseCost(b37, col([inst('B39', 10, { starved: true })])).gold === b37.costGold, 'B39 停摆 → 造价回到原价');
+  check(costPlain.turns === b37.buildTurns, '无 B40 → 工期 = 基础', String(costPlain.turns));
+  check(baseCost(b37, col([inst('B40')])).turns === Math.max(1, b37.buildTurns - 1), 'B40 生效 → 工期 −1（最低 1）');
+  check((await import('@/lib/colony/costs')).getBuildingTurns(b37, col([inst('B40')])) === Math.max(1, b37.buildTurns - 1),
+    'colonyTurn 的建造进度读同一个工期口径（costs.getBuildingTurns）');
+  const cheaperShip = SY.buildCost(BATTLE_CARD_IDS[0], col([inst('B39')]));
+  check(cheaperShip.gold < SY.buildCost(BATTLE_CARD_IDS[0], col([])).gold, 'B39 也作用于造船成本');
+
+  // ---- B35：跃迁减免链；B36：特产卖出 +10%；B42 / B44：星产产出与上限 ----
+  const { getTravelReduction } = await import('@/lib/galaxy/travel');
+  const travelShip = (buildings) => ({ ...realBase.ships[0], colony: col(buildings) });
+  const reducePlain = getTravelReduction(travelShip([]));
+  check(getTravelReduction(travelShip([inst('B35')])) === reducePlain + 1, 'B35 生效 → 跃迁减免 +1');
+  check(getTravelReduction(travelShip([inst('B35', 10, { starved: true })])) === reducePlain, 'B35 停摆 → 减免消失');
+  const sellPlain = TP.getSpecialtySellRevenue(10, 1000, 1, [], [], col([]));
+  check(TP.getSpecialtySellRevenue(10, 1000, 1, [], [], col([inst('B36')])) === Math.round(sellPlain * 1.1),
+    'B36 生效 → 特产卖出 +10%');
+  check(TP.getSpecialtySellRevenue(10, 1000, 1, [], [], col([inst('B36', 10, { starved: true })])) === sellPlain,
+    'B36 停摆 → 无加成');
+  check(SB.starOutputBonusOf(col([inst('B42')])) === 1, 'B42 生效 → 星产产出 +1');
+  check(SB.starOutputBonusOf(col([inst('B42', 10, { starved: true })])) === 0, 'B42 停摆 → 无加成');
+  check(SB.hasOutpostOf(col([inst('B44')])) === true, 'B44 生效 → 星产库存上限 +20');
+  check(SB.hasOutpostOf(col([inst('B44', 10, { starved: true })])) === false, 'B44 停摆 → 上限加成消失');
+
+  // ---- B37：食物 +30%；B43：电力 −20%（来源拆解里也要落字段） ----
+  const { computeColonyEconomy, computeColonyPower } = await import('@/lib/colony/economy');
+  const foodColony = (buildings) => col([inst('B3', 2), ...buildings]);
+  const foodPlain = computeColonyEconomy(foodColony([]), { relics: [], permaBonuses: [] }).food;
+  const foodStar = computeColonyEconomy(foodColony([inst('B37')]), { relics: [], permaBonuses: [] });
+  check(foodStar.food > foodPlain, 'B37 生效 → 食物产出提高', `${foodPlain} → ${foodStar.food}`);
+  check(foodStar.buildings.some((e) => e.starPct === 0.3), '来源拆解里落了 starPct（明细查得到）');
+  // 对照必须用**另一种同样耗电 4 的建筑**做基线（B43 自己也要吃 4 电），否则会误读成"耗电变高"
+  const powerColony = (buildings) => col([inst('B29', 1), inst('B1'), inst('B25', 1), ...buildings]);
+  const powerPlain = computeColonyPower(powerColony([inst('B2')]), { relics: [], permaBonuses: [] });
+  const powerStar = computeColonyPower(powerColony([inst('B43')]), { relics: [], permaBonuses: [] });
+  check(powerStar.starUsePct === 0.2, 'B43 生效 → starUsePct = 0.2');
+  check(powerPlain.use === 12 && powerStar.use === 10, 'B43 生效 → 同样 4 电的建筑，实际耗电 12 → 10',
+    `${powerPlain.use} → ${powerStar.use}`);
+  check(computeColonyPower(powerColony([inst('B43', 10, { starved: true })]), { relics: [], permaBonuses: [] }).starUsePct === 0,
+    'B43 停摆 → 无折扣');
+
+  // ---- 每回合吃料：processMiningTurn（先扣星产 → 再算效果） ----
+  const upkeepCtx = (goods, wasStarved = false) => ({
+    turn: 1, colonyNodeId: null, hasOutpost: false, rng: () => 0.99,
+    starBuildings: [{ defId: 'B44', defName: '前哨指挥所', goodId: 'ruin_core', goodName: '遗构核', perTurn: 1, wasStarved }],
+    mining: { ...MT.createInitialMiningState(), goods: { ...PG.createEmptyPlanetGoods(), ruin_core: goods } },
+  });
+  const upOk = MT.processMiningTurn(upkeepCtx(5).mining, upkeepCtx(5));
+  check(upOk.mining.goods.ruin_core === 4, '供料到位 → 扣 1（5 → 4）', String(upOk.mining.goods.ruin_core));
+  check(upOk.starBuildingFed.B44 === true, 'starBuildingFed.B44 = true');
+  check(!upOk.events.some((e) => /停摆/.test(e.text)), '没停摆时不刷事件');
+  const upBad = MT.processMiningTurn(upkeepCtx(0).mining, upkeepCtx(0));
+  check(upBad.mining.goods.ruin_core === 0, '不足 → 不扣');
+  check(upBad.starBuildingFed.B44 === false, '不足 → starBuildingFed.B44 = false');
+  check(upBad.events.some((e) => e.kind === 'star_halted'), '刚停摆 → 写一条事件');
+  const upResume = MT.processMiningTurn(upkeepCtx(3).mining, upkeepCtx(3, true));
+  check(upResume.events.some((e) => e.kind === 'star_resumed'), '补上料 → 写「恢复运转」事件');
+  // B42 的产出加成落在 processMiningTurn 的产出分支
+  const onlyPolar2 = { goods: PG.createEmptyPlanetGoods(), sites: { ...MT.createInitialMiningState().sites, c_polar: { ...MT.createEmptySite(), state: 'normal', source: 'claimed' } } };
+  const withBonus = MT.processMiningTurn(onlyPolar2, { turn: 1, colonyNodeId: null, hasOutpost: false, outputBonus: 1, rng: () => 0.99 });
+  check(withBonus.mining.goods.frost_crystal === MT.processMiningTurn(onlyPolar2, { turn: 1, colonyNodeId: null, hasOutpost: false, rng: () => 0.99 }).mining.goods.frost_crystal + 1,
+    'outputBonus=1 → 每矿点 +1 产出');
+
+  // ---- reducer：TICK_MINING 把供料结果写回 BuildingInstance.starved ----
+  const withColonyBuildings = (buildings, goods) => {
+    const base = mk();
+    return {
+      ...base,
+      ships: [{ ...base.ships[0], colony: col(buildings) }],
+      mining: { ...base.mining, goods: { ...PG.createEmptyPlanetGoods(), ...goods } },
+    };
+  };
+  const tickStarved = D(withColonyBuildings([inst('B44', 4)], { ruin_core: 0 }), { type: 'TICK_MINING' });
+  check(tickStarved.ships[0].colony.buildings[0].starved === true, 'TICK_MINING：缺料 → 写 starved=true');
+  check(tickStarved.eventLog.some((e) => e.event === '星产建筑停摆'), 'TICK_MINING 写「星产建筑停摆」事件');
+  const tickFed = D(withColonyBuildings([inst('B44', 4)], { ruin_core: 5 }), { type: 'TICK_MINING' });
+  check(tickFed.ships[0].colony.buildings[0].starved === false, 'TICK_MINING：供料到位 → 写 starved=false');
+  check(tickFed.mining.goods.ruin_core <= 5, 'TICK_MINING：真的扣了星产', String(tickFed.mining.goods.ruin_core));
+
+  // ---- 科技 / 建造的星产成本校验（纯函数唯一真值） ----
+  const goodsNow = { ...PG.createEmptyPlanetGoods(), ruin_core: 8 };
+  check(MT.firstMissingGoods(goodsNow, { ruin_core: 10 }) !== null, 'firstMissingGoods：不足 → 给中文原因');
+  check(/遗构核/.test(MT.firstMissingGoods(goodsNow, { ruin_core: 10 }) || ''), '原因写明缺哪种星产');
+  check(MT.firstMissingGoods(goodsNow, { ruin_core: 8 }) === null, 'firstMissingGoods：刚好够 → null');
+  check(MT.firstMissingGoods(goodsNow, undefined) === null, '没有 costGoods 的老科技/老建筑 → null');
+  check(MT.payGoods(goodsNow, { ruin_core: 8 }).ruin_core === 0, 'payGoods 扣星产');
+  check(goodsNow.ruin_core === 8, 'payGoods 不改入参');
+  check(MT.formatGoodsCost({ ruin_core: 10 }) === '遗构核×10', 'formatGoodsCost 文案', MT.formatGoodsCost({ ruin_core: 10 }));
+
+  // ---- B41：本体血量 +5（建场参数，战斗内不追溯） ----
+  check(SB.playerBodyHp(25, col([])) === 25, '没有 B41 → 本体 25');
+  check(SB.playerBodyHp(25, col([inst('B41')])) === 30, 'B41 生效 → 本体 30');
+  check(SB.playerBodyHp(25, col([inst('B41', 10, { starved: true })])) === 25, 'B41 停摆 → 回到 25');
+  check(EN.createBattle({ seed: 1, bossId: 'raid', playerFirst: true }).player.body === 25, 'createBattle 缺省本体 25');
+  check(EN.createBattle({ seed: 1, bossId: 'raid', playerFirst: true, bodyHp: 30 }).player.body === 30, 'createBattle 接受 bodyHp 覆盖');
+
+  // ---- G2/G3：采矿劫掠队 = 掠夺队的 60% + 名字 ----
+  const raidBase = EN.createBattle({ seed: 7, bossId: 'raid', playerFirst: true });
+  const miningRaid = MR.asMiningRaidBattle(raidBase);
+  check(miningRaid.boss.bodyMax === Math.ceil(raidBase.boss.bodyMax * 0.6), '采矿劫掠队本体 = 掠夺队的 60%',
+    `${raidBase.boss.bodyMax} → ${miningRaid.boss.bodyMax}`);
+  check(miningRaid.boss.pool.length === Math.ceil(raidBase.boss.pool.length * 0.6), '采矿劫掠队卡池 = 掠夺队的 60%',
+    `${raidBase.boss.pool.length} → ${miningRaid.boss.pool.length}`);
+  check(miningRaid.enemyNameOverride === MT.MINING_RAID_ENEMY_NAME, '显示名 = 采矿劫掠队', String(miningRaid.enemyNameOverride));
+  check(raidBase.enemyNameOverride === undefined, '原掠夺队不受影响（不改入参）');
+  const rndBackup3 = Math.random;
+  Math.random = () => 0;
+  const miningBattleState = withColonyBuildings([], {});
+  miningBattleState.mining = {
+    ...miningBattleState.mining,
+    sites: { ...miningBattleState.mining.sites, c_polar: { ...MT.createEmptySite(), state: 'normal', source: 'claimed', garrisonFleetId: 'fl-1' } },
+  };
+  const tickMiningBattle = D(miningBattleState, { type: 'TICK_MINING' });
+  Math.random = rndBackup3;
+  check(tickMiningBattle.battle && tickMiningBattle.battle.enemyNameOverride === MT.MINING_RAID_ENEMY_NAME,
+    'TICK_MINING 建的矿区战带「采矿劫掠队」名字');
+  check(tickMiningBattle.battle && tickMiningBattle.battle.boss.bodyMax === 12,
+    'TICK_MINING 建的矿区战本体 12（20 × 60%）', String(tickMiningBattle.battle && tickMiningBattle.battle.boss.bodyMax));
+
+  // ---- L4：星产卖出价（声望 / 距离折价，不受特产 buff 影响） ----
+  check(TP.getPlanetGoodSellUnitPrice(300, 0, 1) === 300, '中立 + 乘数 1 → 基准价');
+  check(TP.getPlanetGoodSellUnitPrice(300, 40, 1) === 360, '盟友（+20%）→ 360');
+  check(TP.getPlanetGoodSellUnitPrice(300, -30, 1) === 180, '敌意（−40%）→ 180');
+  check(TP.getPlanetGoodSellUnitPrice(300, 0, 2) === 600, '距离乘数 2 → 600');
+  check(TP.getPlanetGoodSellRevenue(360, 3) === 1080, '总收益 = 单价 × 数量（显示与结算同源）');
+  const sellState = {
+    ...withGoods,
+    ships: [{ ...withGoods.ships[0], galaxy: { ...(withGoods.ships[0].galaxy || {}), currentNodeId: 'f01' } }],
+    factionReputation: { f01: 40 },
+    factionSellMultipliers: { f01: 2 },
+  };
+  const { planetGoodTradeRows: pgRows } = await import('@/lib/mining/miningView');
+  const pgRow = pgRows(sellState).find((r) => r.goodId === 'frost_crystal');
+  const expectedUnit = TP.getPlanetGoodSellUnitPrice(PG.getPlanetGood('frost_crystal').basePrice, 40, 2);
+  check(pgRow && pgRow.unitPrice === expectedUnit, '贸易面板单价走声望/距离折价', pgRow && String(pgRow.unitPrice));
+  const soldAtFaction = D(sellState, { type: 'SELL_PLANET_GOODS', goodId: 'frost_crystal', quantity: 5 });
+  check(soldAtFaction.ships[0].gold === sellState.ships[0].gold + TP.getPlanetGoodSellRevenue(expectedUnit, 5),
+    'reducer 卖出与面板同源（差 1 金币都不行）');
+
+  // ---- 静态断言：效果都有人读（"数据里有 + UI 显示了 ≠ 规则生效"） ----
+  const costSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/lib/colony/costs.ts'), 'utf8');
+  check(/isStarBuildingActive/.test(costSrc), 'costs.ts 读 B39/B40 的生效闸门');
+  const econSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/lib/colony/economy.ts'), 'utf8');
+  check(/isStarBuildingActive/.test(econSrc) && /starPct/.test(econSrc), 'economy.ts 读 B37/B43 并落 starPct');
+  const travelSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/lib/galaxy/travel.ts'), 'utf8');
+  check(/isStarBuildingActive/.test(travelSrc), 'travel.ts 读 B35');
+  const tradeSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/lib/turn/tradePrice.ts'), 'utf8');
+  check(/isStarBuildingActive/.test(tradeSrc), 'tradePrice.ts 读 B36');
+  const yardSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/lib/battle/shipyard.ts'), 'utf8');
+  check(/isStarBuildingActive/.test(yardSrc) && /maxConcurrentBuilds/.test(yardSrc), 'shipyard.ts 读 B38（maxConcurrentBuilds）');
+  check(!/MAX_CONCURRENT_BUILDS\s*-\s*activeBuildCount/.test(yardSrc), 'shipyard 不再直接用常量算空闲位（读函数）');
+  check(/playerBodyHp/.test(reducerSrc) && /asMiningRaidBattle/.test(reducerSrc), 'reducer 传 bodyHp 且矿区战走采矿劫掠队');
+  const useTurnSrc2 = fs.readFileSync(pathMod.join(ROOT2, 'src/hooks/useTurn.ts'), 'utf8');
+  check(/maxConcurrentBuilds\(afterColony\)/.test(useTurnSrc2), 'useTurn 把 maxConcurrentBuilds 传给 advanceQueue');
+  const panelSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/components/colony/ColonyPanel.tsx'), 'utf8');
+  check(/starUpkeepView/.test(panelSrc) && /costGoods/.test(panelSrc), '殖民地面板显示星产消耗 / 可维持回合');
+  const tradePanelSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/components/TradePanel.tsx'), 'utf8');
+  check(/planetGoodRows/.test(tradePanelSrc) && /onSellPlanetGoods/.test(tradePanelSrc), '贸易面板有「星产」分组（L1）');
+  const gameScreenSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/components/GameScreen.tsx'), 'utf8');
+  check(/setMiningFocusTick/.test(gameScreenSrc), '资源行「星产」可点击跳转（L5）');
 
   // ============ 汇总 ============
   console.log('\n=== 星产与开采（M1-A / M1-B / M1-C）验收结果 ===');

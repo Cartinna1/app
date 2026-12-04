@@ -369,11 +369,11 @@ export function useGameState() {
   );
 
   // 纯函数：计算总资产（不触发更新，按需计算）
-  // 复用全局唯一口径（不含售价加成），与系统判定保持一致。
+  // 复用全局唯一口径（不含售价加成，含星产库存），与系统判定保持一致。
   const computeShipAssets = useCallback(
     (ship: Mothership): number =>
-      getShipTotalAssets(ship, gameState.stocks, gameState.materials, gameState.products),
-    [gameState.stocks, gameState.materials, gameState.products]
+      getShipTotalAssets(ship, gameState.stocks, gameState.materials, gameState.products, gameState.mining.goods),
+    [gameState.stocks, gameState.materials, gameState.products, gameState.mining.goods]
   );
 
   // ==================== 舰船卡牌战斗（V1.5 §10） ====================

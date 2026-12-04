@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { LayoutGrid, Layers, Hammer, Flag } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { GameState } from '@/types/game';
@@ -80,6 +80,9 @@ interface HangarTabProps {
   onRecallMining: (nodeId: string) => void;
   onAbandonMining: (nodeId: string) => void;
   onSellPlanetGoods: (goodId: PlanetGoodId, quantity: number) => void;
+  /** 资源行「星产」的跳转信号（自增计数；变了就把内部标签切回「总览」上的矿点区块）。
+   *  矿点区块挂在总览标签底部，**不加第 5 个标签**（机库固定 4 标签）。 */
+  focusMiningTick?: number;
 }
 
 /** 标签栏的四个标签（图标与 ColonyPanel 的标签栏同一套语言；顺序 = 需求给定的顺序） */
@@ -153,9 +156,15 @@ function HangarTabBase({
   onRecallMining,
   onAbandonMining,
   onSellPlanetGoods,
+  focusMiningTick = 0,
 }: HangarTabProps) {
   /** 当前标签（默认「总览」；用户 2026-08 口径） */
   const [tab, setTab] = useState<HangarTabId>('overview');
+  /** 资源行「星产」跳转（L5）：每次都把内部标签拉回「总览」（矿点区块在它的底部）。
+   *  ⚠ 这是**选择态**，不是"能不能操作"的判据（AGENTS §九），只影响显示哪个标签。 */
+  useEffect(() => {
+    if (focusMiningTick > 0) setTab('overview');
+  }, [focusMiningTick]);
   /** 点选的卡（卡库与船坞共用这一份状态 —— 技能详情区与操作条都读它，且**切标签不重置**） */
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   /** 正在编成的舰队（同上：页签级状态，切标签不丢） */
@@ -400,8 +409,6 @@ function HangarTabBase({
           <MiningSection
             view={miningView}
             tradeRows={goodRows}
-            fleets={state.fleets}
-            expeditionFleetId={state.expedition ? state.expedition.fleetId : null}
             onClaim={onClaimMining}
             onRedeploy={onRedeployMining}
             onRescue={onRescueMining}

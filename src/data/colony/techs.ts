@@ -145,6 +145,40 @@ export const ALL_TECHS: ResearchTech[] = [
   { id: 'T36', name: '舰船工程解析',
     description: '"最不起眼的那些船，才是把整支舰队撑起来的东西。"',
     costRP: 400, researchTurns: 2, prerequisites: [] },
+
+  // ===== 星产科技（M2，T37~T46；额外吃星产，costGoods）=====
+  // 口径：docs/04 §五 / §15.4；docs/05 M2-2。`costGoods` 是老科技没有的可选字段（缺省 = 不吃星产）。
+  // ⚠ 星产数量唯一真值 = state.mining.goods；研发校验/扣减走 lib/mining/miningTurn.firstMissingGoods / payGoods。
+  { id: 'T37', name: '寒晶超导阵列', unlocksBuilding: 'B35',
+    description: '"寒晶记得每一次跃迁的坐标，所以我们让它来算。"',
+    costRP: 1200, researchTurns: 3, prerequisites: ['T4'], costGoods: { frost_crystal: 15 } },
+  { id: 'T38', name: '潮汐商贸网络', unlocksBuilding: 'B36',
+    description: '"潮水涨落自有它的账期，我们只是把账本递过去。"',
+    costRP: 1000, researchTurns: 2, prerequisites: ['T9'], costGoods: { tide_marrow: 15 } },
+  { id: 'T39', name: '纤维农艺', unlocksBuilding: 'B37',
+    description: '"一根芽胞丝拽不出粮仓，一万根可以。"',
+    costRP: 900, researchTurns: 2, prerequisites: ['T2'], costGoods: { spore_fiber: 12 } },
+  { id: 'T40', name: '棱砂精炼学', unlocksBuilding: 'B38',
+    description: '"风磨了几万年，只差我们把它的棱角收进模子里。"',
+    costRP: 900, researchTurns: 2, prerequisites: ['T9'], costGoods: { sand_crystal: 12 } },
+  { id: 'T41', name: '盐化工艺', unlocksBuilding: 'B39',
+    description: '"旧海水干了，盐还记得自己当过海。"',
+    costRP: 1100, researchTurns: 3, prerequisites: ['T4'], costGoods: { salt_core: 15 } },
+  { id: 'T42', name: '生机培育学', unlocksBuilding: 'B40',
+    description: '"什么都长的地方，我们只挑最有用的那一点活性质。"',
+    costRP: 1100, researchTurns: 3, prerequisites: ['T3'], costGoods: { vita_essence: 15 } },
+  { id: 'T43', name: '磁轨装甲学', unlocksBuilding: 'B41',
+    description: '"把整条磁轨的脾气，缝进船壳的骨头里。"',
+    costRP: 1400, researchTurns: 4, prerequisites: ['T4', 'T41'], costGoods: { magnet_stone: 18 } },
+  { id: 'T44', name: '荧光生物学', unlocksBuilding: 'B42',
+    description: '"夜里的海面会亮，捞起来才知道那是活的。"',
+    costRP: 1200, researchTurns: 3, prerequisites: ['T3'], costGoods: { lumen_algae: 15 } },
+  { id: 'T45', name: '菌丝保温工艺', unlocksBuilding: 'B43',
+    description: '"冻土下面那层垫子，比任何绝热瓦都懂怎么留住热。"',
+    costRP: 900, researchTurns: 2, prerequisites: ['T2'], costGoods: { tundra_mat: 12 } },
+  { id: 'T46', name: '前哨指挥学', unlocksBuilding: 'B44',
+    description: '"前哨不是钉子，是一只按在矿脉上的手。"',
+    costRP: 1600, researchTurns: 4, prerequisites: ['T37', 'T43'], costGoods: { ruin_core: 10 } },
 ];
 
 export function getTechById(id: string): ResearchTech | undefined {

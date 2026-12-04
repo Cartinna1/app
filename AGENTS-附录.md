@@ -71,6 +71,26 @@
 - **饥荒减半（`famineHalveGold`）消费点补齐**：除股息/誊录仪/招财猫/投资收益/打探/事件外，还有**声望被动收入**（`factionTurn.applyPassiveIncome`）与**量子生物反应器转化**（`useModule`，文案标注"（饥荒减半）"）。**新增任何金币收益都要问一句"饥荒时该不该减半"**。
 - **旧投资系统已退役**：`invested` 不再有写入点（读档时一次性折成声望后清零），`shipTurn` 的"投资收益/档位6补给"分支与总览的投资区块已删除；投资回报统一走 `REPUTATION_TIERS` 被动收入与买价折扣。
 
+- **星产建筑（M2，B35~B44）的口径与读取点**（2026-12 落码）：
+  - **唯一判据** = `lib/colony/starBuildings.isStarBuildingActive(colony, defId)` = **已建成（`BuildingInstance.active`）+ 已入驻（`assignedPop >= BuildingDef.minPop`）+ 本回合供料到位（`starved !== true`）**。别处不许自己看 `active` / `assignedPop` / `starved`。
+  - **结算顺序固定：先扣星产 → 再算效果**。`lib/mining/miningTurn.processMiningTurn` 的 ⑤ 段（产出 ④ 之后）按 `ctx.starBuildings` 扣料并返回 `starBuildingFed: Record<defId, boolean>`；reducer 的 `TICK_MINING` **唯一写回** `colony.buildings[].starved = !fed`，并写「星产建筑停摆 / 恢复」事件。效果读取者在同一批里都晚于它（`useTurn` 先 `TICK_MINING`，再 `FUNCTIONAL_UPDATE` 里跑殖民地/船坞）。
+  - **每回合消耗** = `starBuildingUpkeepOf(def)` = `floor((outputMin+outputMax)/2)`（§15.2：2~4→3 / 3~5→4 / 4~6→5 / 2~3→2 / 1~2→1）。**不要在建筑数据里再写一份消耗表**。
+  - **10 个效果各自的读取点**（改效果只动这一处，且都读 `isStarBuildingActive`）：
+    B35 跃迁 −1 → `lib/galaxy/travel.getTravelReduction`（`STAR_TRAVEL_TURN_REDUCE`，并入现有减免链，合计后 `Math.max(1, …)`）；
+    B36 特产卖出 +10% → `lib/turn/tradePrice.getSpecialtySellRevenue` 的第 6 参 `colony`（`STAR_TRADE_SELL_PCT`，与反垄断/套利/贸易枢纽同一乘区，末尾一次 round）；
+    B37 食物 +30% → `lib/colony/economy.computeColonyEconomy` 的 `sources.starPct`（`EcoSourceField` 新增 `starPct`，`ECO_SOURCE_FIELDS` 显示名「星产建筑」，四个 `sources` 字面量必须写全该键）；
+    B38 船坞同时建造 +1 → `lib/battle/shipyard.maxConcurrentBuilds(state)`（**三处读取全走它**：`enqueueStartsNow` / `advanceQueue` 第 4 参（`useTurn` 传值）/ `queueView`；常量 `MAX_CONCURRENT_BUILDS` 仍保留为基础值 2）；
+    B39 建筑与造船成本 −10% → `lib/colony/costs.getBuildingCostMult`（`STAR_BUILDING_COST_PCT`）+ `lib/battle/shipyard.buildCost(cardId, colony?)`；**返还 `getBuildingRefundProfile` 也走同一 profile**（返还比例 0.4/0.7 远低于实付，不构成"建了拆"套利，实测每轮净亏 ≥50%）；
+    B40 建筑工期 −1 → `lib/colony/costs.getBuildingTurns`（`STAR_BUILDING_TURN_REDUCE`，下限 1）——**`colonyTurn` 的建造进度推进也必须调它**（此前那里手写 `def.buildTurns + turnDelta`，只改 costs 会出现"显示 2 回合、实际 3 回合"）；
+    B41 本体血量 +5 → `lib/colony/starBuildings.playerBodyHp(base, colony)`（`STAR_BODY_HP_BONUS`）→ reducer 四处建场都传 `createBattle({ bodyHp })`（出征/掠夺防守/矿区/悬赏 `createBountyBattle` 第 4 参）；**建场时定死，战斗中不追溯**（§15.3 战斗类例外），`engine.createBattle` 的 `opts.bodyHp` 与 `carddemo/engine.js` 同步；
+    B42 所有星产 +1 → `processMiningTurn` 的 `ctx.outputBonus`（reducer 用 `starOutputBonusOf(colony)` 算；与殖民地 +1 并列，都是 `Math.max(1, rolled + bonus)` 的一部分）；
+    B43 电力消耗 −20% → `economy.computeColonyPower` 的 `starUsePct`（`STAR_POWER_USE_PCT`，**不许并进 `l21Pct`**——ColonyPanel 把 l21 显示成「L21 -X%」；与 l21 相乘、只 ceil 一次）；
+    B44 星产库存上限 +20 → `hasOutpostOf(colony)` → `getStockCap(def, hasOutpost)`（`OUTPOST_STOCK_BONUS`）。
+  - **星产成本**（`BuildingDef.costGoods` / `ResearchTech.costGoods`，可选字段）：校验/扣减唯一真值 = `lib/mining/miningTurn.firstMissingGoods(goods, cost)` / `payGoods(goods, cost)` / `formatGoodsCost(cost)`；调用点 = `useColonyBuildings.buildColonyBuilding` 与 `useColonyResearch.startResearch`（**先校验再扣，返回时必须把 `mining` 一起写回**，漏写会白扣）。星产**不计入取消/拆除返还**（§12.7 S2）。
+  - **面板与预告**：建筑卡片读 `starUpkeepView(colony, goods, defId)`（`status: unbuilt/unstaffed/starved/running` + 「消耗 X/回合 · 库存 N · 可维持 M 回合」+ `<2 回合或停摆标红`）；`nextTurnHints` 的 A0c 段读 `starUpkeepViews`（停摆 danger / 下回合将停摆 warn）。科技卡片显示 `costGoods`（不足标红，与科研点**一起显示**）。
+  - **存档**：`BuildingInstance.starved` 是**可选字段**，`colony.buildings` 整体入档 → **不升 `SAVE_VERSION`、不需要迁移分支**（与 `Stock.delisted` 同规矩）；`costGoods` 是纯数据字段，不涉及存档。
+  - **美术**：`public/buildings/B35~B44.jpg`（400×400）+ `thumbs/*.webp`（`python scripts/gen-thumbs.py`）+ `public/techs/T37~T46.png`；**图未出时建筑卡片沿用现有占位（`onError` 隐藏图片）**，不影响建造。
+
 ### 10.3 本轮登记的单点魔法数（改前先出前后对比表）
 
 政策时长 3~5 回合（`factionTurn`）、合同档位表 `[16, 26, 30000, 40000]`（`contracts.ts`）、声望阈值表（`factions.REPUTATION_TIERS`）、`RECRUIT_BASE_COST=2000`、`BLACKOUT_GUARD_TURNS=10`、`PRODUCT_SHELF_LIFE=3`、市场区间 500~800 / 500~700、股票费率 3%（万众一心 1.5%、黄金集团 0）、`EXPEDITION_UNLOCK_COUNT=12`、`GOLD_LOG_LIMIT=200` / `EVENT_LOG_LIMIT=100`、考古成功率常数（第七节）、`BOUNTY_REST_TURNS=6`（雇佣兵协会全局休息，`lib/turn/bounties.ts`；**取代**已退役的「每头目 10 回合冷却」）、老巢清剿冷却 10 回合（`lib/battle/lairCooldown.ts`）、敌方卡掉落权重 白 100 / 蓝 45 / 紫 15 / 橙 6（`lib/turn/bossDrops.ts`）。

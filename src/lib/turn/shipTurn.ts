@@ -28,13 +28,16 @@ export function famineHalveGold(food: number, amount: number): number {
   return food < 0 ? Math.floor(amount * 0.5) : amount;
 }
 
-/** 处理单艘母舰的回合推进；内部先浅拷贝再改写，返回新 ship 对象。 */
+/** 处理单艘母舰的回合推进；内部先浅拷贝再改写，返回新 ship 对象。
+ *  `planetGoods` = 星产库存（`mining.goods`）：星产计入总资产（§12.7 S1），
+ *  股息 / 誊录仪按总资产结算，故必须与总览用**同一个**总资产口径（`lib/game/assets`）。 */
 export function processShipTurn(
   ship: Mothership,
   turn: number,
   stocks: Stock[],
   mats: RawMaterial[],
-  prods: Product[]
+  prods: Product[],
+  planetGoods: Record<string, number> = {}
 ): Mothership {
   const s = { ...ship };
 
@@ -95,7 +98,7 @@ export function processShipTurn(
 
   // 万众一心股息（MOTHERSHIP_ID_UNITY）- 饥荒减半
   if (s.id === MOTHERSHIP_ID_UNITY) {
-    const div = famineHalveGold(s.food, getAssetPercentIncome(getShipTotalAssets(s, stocks, mats, prods)));
+    const div = famineHalveGold(s.food, getAssetPercentIncome(getShipTotalAssets(s, stocks, mats, prods, planetGoods)));
     if (div > 0) {
       s.gold += div;
       checkBankrupt();
@@ -125,7 +128,7 @@ export function processShipTurn(
 
   // 遗物「誊录仪」——每回合 +1% 总资产金币（百分比走 shipIncome.ASSET_INCOME_PCT）
   if (s.relics.some((r) => r.id === RELIC_TRANSCRIBER)) {
-    const bonus = famineHalveGold(s.food, getAssetPercentIncome(getShipTotalAssets(s, stocks, mats, prods)));
+    const bonus = famineHalveGold(s.food, getAssetPercentIncome(getShipTotalAssets(s, stocks, mats, prods, planetGoods)));
     if (bonus > 0) {
       s.gold += bonus;
       checkBankrupt();

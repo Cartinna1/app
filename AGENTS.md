@@ -101,6 +101,8 @@ src/
 | 机库页签的**四个内部标签**（总览 / 卡库 / 船坞 / 编队） | `components/hangar/HangarTab.tsx` —— 标签栏照 `colony/ColonyPanel`（可点 / 当前项高亮 / 手机端横向滚动不换行，标签项固定 4 个），默认落在「总览」。`selectedCardId` 与 `selectedFleetId` 是**页签级 state**（切标签不重置）；**技能详情固定区（铁律①）与「编入当前舰队」操作条抽成 HangarTab 内的同一份**、在能点卡的三个标签（卡库 / 船坞 / 编队）里都渲染 —— 这样"在卡库选卡、切到编队再编入"这条路径不会断（**别再各标签各写一份入口**）。总览标签只读 `hangarOverview`，不点卡 |
 | 战斗规则一键复验 | `scripts/check-battle.cjs`（**16 步**：数据校验 / 类型风险 / 未使用参数 / 静态审计 / DEMO 96 条定点断言 / 同 seed 行为对拍含完整日志 / 状态与存档 / 展示逻辑 / **手动操作闸门** / **出征闭环** / **机库** / 掠夺 / 船坞 / 星图老巢 / **星产与开采**）—— **改战斗或改星产任何东西都要跑它** |
 | 星产与开采（10 星产 / 库存上限 / 占点 / 停产 / 清剿 / 卖星产） | `data/planetGoods.ts`（**唯一真值表**：产出区间 / 库存上限 / 卖价 / 建筑与科技 id）+ `lib/mining/miningTurn.ts`（常量 + 守卫 `canStartDeploy`/`canStartRescue`/`needsRedeploy` + 状态迁移 `startDeploy`/`recallGarrison`/`abandonSite`/`startRescue`/`resolveRescue`/`resolveGarrisonBattle` + 回合推进 `processMiningTurn`，**全部纯函数、rng 由调用方注入**）+ `lib/mining/miningView.ts`（矿点区块与贸易分组的渲染模型，**组件不许自己判断**：迷雾过滤 / 在途文案「还有 N 回合抵达」**N 下限 1** / 排序 警报>停产>在途>正常>仓满>未占有 / 星产数量一律读 `mining.goods`）。⚠ 口径 = **方案甲 · 库存上限模型**（`docs/04-星产与开采.md` §十六）：**没有枯竭、没有恢复**，库存满 = 该矿点暂停产出；停产只由**矿区劫掠**造成。⚠ 两种"飞行"口径：**占点/重新部署走真实跃迁**（`getGalaxyTurns`），**清剿走紧急虫洞（固定 1 回合、不受距离与减免、同矿点 10 回合冷却）**。⚠ `miningBattleId` / `miningBattleKind` 是**运行期字段、不进存档**（与 `bountyBattleId` 同规矩），`END_BATTLE` 里**必须排在掠夺战分支之前**判（矿区劫掠队的 `bossId` 也是 `'raid'`，否则会被当成殖民地被掠夺） |
+| 星产建筑 B35~B44（吃星产 / 停摆 / 效果） | `lib/colony/starBuildings.ts`：**唯一判据 `isStarBuildingActive`**（已建成 + 已入驻 + 本回合供料到位）；消耗 = 产出区间下位中位数；**先扣料 → 再算效果**（`processMiningTurn` ⑤ 段 → `TICK_MINING` 唯一写回 `colony.buildings[].starved`）。数据在 `data/colony/buildings.ts`；10 个效果的读取点、星产成本函数（`firstMissingGoods`/`payGoods`）与停摆预告见附录 10.2 |
+| 同时建造数 / 工期 / 星产卖价 / 总资产 / 采矿劫掠队 / 矿区互斥 | `shipyard.maxConcurrentBuilds`（3 处读取同源）；`costs.getBuildingTurns`（`colonyTurn` 同源）；`tradePrice.getPlanetGoodSellUnitPrice` / `getPlanetGoodSellRevenue`（受声望与距离折价、不受特产 buff，面板与 `SELL_PLANET_GOODS` 共用）；`assets.getShipTotalAssets(…, planetGoods)`；`miningRaid.asMiningRaidBattle`（掠夺队 ×0.6 + 名字，引擎/DEMO 零改动）；互斥 = `miningTurn.findMiningAssignment`；星产产出行 = `miningView.miningIncomeView` |
 | 列表/网格缩略图路径 | `lib/assetThumb.ts` → `getThumbPath`（`/<dir>/<rest>/<name>.<ext>` → `/<dir>/thumbs/<rest>/<name>.webp`）——缩略图由 **`scripts/gen-thumbs.py`** 生成到 `public/<dir>/thumbs/`（`python scripts/gen-thumbs.py` 补缺、`--force` 覆盖、`--dir`/`--width`/`--exclude` 可指定；默认目录 = archaeology / expeditions / wonders / buildings / battle/units），**别在别处手写第二套命名** |
 
 ## 四、改 GameState 字段：存档三处同步
@@ -206,13 +208,10 @@ src/
 
 ## 十、唯一真值表 / 修过的坑 / 魔法数 / 未做项 → 已移到 `AGENTS-附录.md`
 
-> **本节全文已搬到同目录的 `AGENTS-附录.md`（第十节），一个字都没删。** 那边的小节号照旧：
-> **10.1** 本轮修掉的坑 ｜ **10.2** 口径补充 ｜ **10.3** 单点魔法数（改前先出前后对比表）｜ **10.4** 已知未做项。
->
-> **这些时候必须去读附录**：① 改战斗、数值（含 `lib/battle/raid.ts` / `shipyard.ts` 的常量）、存档、星图；
-> ② 新增任何计算/展示/文案之前，先在附录的**唯一真值表**里找它该落在哪个文件；
-> ③ 动手改一个已有锚点之前，先看 10.3（魔法数）与 10.1/10.2（修过的坑与口径）。
-> 正文里凡是写"见 `AGENTS-附录.md` 10.x"的地方，都指本文档附录的对应小节。
+> **全文已搬到同目录的 `AGENTS-附录.md`（第十节），一个字都没删。** 小节号照旧：
+> **10.1** 修过的坑 ｜ **10.2** 口径补充 ｜ **10.3** 单点魔法数（改前先出前后对比表）｜ **10.4** 未做项。
+> **必须读附录**：① 改战斗、数值、存档、星图；② 新增计算/展示/文案前，先找它该落在哪个文件；
+> ③ 改已有锚点前先看 10.3（魔法数）与 10.1/10.2（坑与口径）。正文写"见附录 10.x"即指此处。
 
 ---
 

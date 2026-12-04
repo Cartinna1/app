@@ -11,10 +11,10 @@
 
 import type { PlanetGoodId } from '@/types/mining';
 
-/** 由「前哨指挥所」（B44，M2 实装）提供的库存上限加成（§16.1：所有星产上限 +20） */
+/** 由「前哨指挥所」（B44）提供的库存上限加成（§16.1：所有星产上限 +20）
+ *  ⚠ 建筑 id 的唯一真值是 `data/colony/buildings.BUILDING_OUTPOST`（不要在这里再写一份 'B44'）；
+ *    生效判据 = `lib/colony/starBuildings.hasOutpostOf`。 */
 export const OUTPOST_STOCK_BONUS = 20;
-/** 前哨指挥所的建筑 id（M2 落数据；在此之前这个常量不会命中任何殖民地） */
-export const OUTPOST_BUILDING_ID = 'B44';
 
 export interface PlanetGoodDef {
   id: PlanetGoodId;

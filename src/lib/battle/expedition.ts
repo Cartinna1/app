@@ -12,6 +12,9 @@ import { PIRATE_BOSSES } from '@/data/battle/pirates';
 import { getGalaxyTurns } from '@/lib/galaxy/graph';
 import { getBlockedNodeIds } from '@/lib/galaxy/access';
 import { canFightLair } from './lairCooldown';
+// 采矿占用（驻守矿点 / 占点在途 / 清剿在途）的**唯一判据**在 mining 侧：
+// 这里只读它，不许在本文件再扫一遍 mining.sites（AGENTS §三 + 交接文档 G1）。
+import { findMiningAssignment, miningAssignmentReason } from '@/lib/mining/miningTurn';
 
 // ==================== 节点查询（数据层只列一次，勿在别处再扫一遍 GALAXY_NODES） ====================
 
@@ -157,6 +160,10 @@ export function canStartExpedition(
   if (!cooldown.ok) return { ok: false, reason: cooldown.reason };
   const fleet = state.fleets.find((f) => f.id === fleetId);
   if (!fleet) return { ok: false, reason: '请先选择出征舰队' };
+  // 正在开采（驻守矿点 / 占点在途 / 清剿在途）的舰队不能出征 —— 互斥的**反方向**
+  // （采矿侧 canUseFleetForMining 挡的是"出征中的舰队去开采"）。判定只有 mining 侧那一份。
+  const mining = findMiningAssignment(state, fleetId);
+  if (mining) return { ok: false, reason: miningAssignmentReason(mining) };
   if (fleet.defending) return { ok: false, reason: '带「防守」标签的舰队留守，不能出征' };
   if (fleet.shipIds.length === 0) return { ok: false, reason: '这支舰队没有战舰，出征不能空手' };
   if (expeditionTurns(state, bossId) === null) return { ok: false, reason: '通往该老巢的航线被封锁，无法出征' };

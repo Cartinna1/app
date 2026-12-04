@@ -8,6 +8,7 @@ import { getBuildingDef } from '@/data/colony/buildings';
 import { getTechById, REPEATABLE_TECHS } from '@/data/colony/techs';
 import { getLeaderDef, getUltimateBonus, LEADER_CAP_BASE } from '@/data/colony/leaders';
 import { computeColonyEconomy, computeColonyPower } from './economy';
+import { getBuildingTurns } from './costs';
 import { applyColonyFounding } from './colonySetup';
 import { getPermaBonusValue } from '@/data/galaxy/permaBonuses';
 import { processWonderTurn } from './wonderTurn';
@@ -86,15 +87,15 @@ export function processColonyTurn(ship: Mothership, _turn: number): void {
   colony.recruitedThisTurn = 0;
 
   // 建筑建造进度推进
-  const planetDef = colony.planetType ? ALL_PLANETS.find((p) => p.id === colony.planetType) : null;
-  const turnDelta = planetDef?.buffs.buildTurnDelta || 0;
+  // ⚠ 目标工期唯一真值 = `lib/colony/costs.getBuildingTurns`（含星球回合修正 + 育幼温室 B40 的 −1），
+  //   面板 / 实扣 / 这里三处必须同源，否则会出现"显示 2 回合、实际建 3 回合"。
   let buildingChanged = false;
   for (const inst of colony.buildings) {
     if (inst.active) continue;
     const def = getBuildingDef(inst.defId);
     if (!def) continue;
     inst.buildProgress += 1;
-    if (inst.buildProgress >= def.buildTurns + turnDelta) {
+    if (inst.buildProgress >= getBuildingTurns(def, colony)) {
       inst.active = true;
     }
     buildingChanged = true;

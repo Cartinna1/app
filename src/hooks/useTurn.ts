@@ -12,7 +12,7 @@ import { EVENT_LOG_LIMIT } from '@/data/gameData';
 import { createUid } from '@/lib/id';
 import { canEndGameTurn } from '@/lib/battle/expedition';
 import { raidSquadCount, shouldStartRaid } from '@/lib/battle/raid';
-import { advanceQueue, buildRefund, dockLevel, dockStaffed } from '@/lib/battle/shipyard';
+import { advanceQueue, buildRefund, dockLevel, dockStaffed, maxConcurrentBuilds } from '@/lib/battle/shipyard';
 import { pushGoldLog } from '@/lib/turn/goldLog';
 import type { Mothership } from '@/types/game';
 import { BATTLE_CARDS } from '@/data/battle/cards';
@@ -148,7 +148,8 @@ export function useTurn(
         const prods = prev.products;
 
         // 每艘母舰的回合推进（装置/食物/破产饥荒/生产/跃迁/投资/贷款）
-        const ships = prev.ships.map((ship) => processShipTurn(ship, prev.turn, stocks, mats, prods));
+        // 星产库存随总资产一起计入（§12.7 S1）：股息 / 誊录仪读的是同一个总资产口径
+        const ships = prev.ships.map((ship) => processShipTurn(ship, prev.turn, stocks, mats, prods, prev.mining.goods));
 
         // 殖民地回合处理（先克隆 colony，避免共享引用原地 mutate 击穿 memo 面板的重渲染）
         const archaeologyLogs: string[] = [];
@@ -171,6 +172,8 @@ export function useTurn(
           afterColony.buildQueue,
           dockLv,
           dockLv === 0 ? false : dockStaffed(afterColony, dockLv),
+          // 同时建造上限唯一真值（含棱砂精炼厂 B38 的 +1）；与面板 queueView 同源
+          maxConcurrentBuilds(afterColony),
         );
         // ② 拆坞作废：按**现有取消返还**（buildRefund → refundFromPaid）退料 + 金币流水 + 事件记录
         let shipsAfterYard = ships;

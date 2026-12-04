@@ -17,6 +17,7 @@ import {
   PLANET_GOOD_BY_NODE,
   createEmptyPlanetGoods,
   getPlanetGood,
+  getPlanetGoodName,
   getStockCap,
   type PlanetGoodDef,
 } from '@/data/planetGoods';
@@ -139,6 +140,42 @@ export function isSiteCapped(mining: MiningState, def: PlanetGoodDef, hasOutpost
   return (mining.goods[def.id] ?? 0) >= getStockCap(def, hasOutpost);
 }
 
+// ---------------- 星产成本（科技研发 / 建筑造价共用，唯一真值） ----------------
+
+/** 星产成本缺什么（与 `lib/turn/resourceCost.firstMissing` 同款中文措辞；`null` = 够）
+ *  星产不属于 `ship.materials`（§12.2 D7），故单独一份判据；数量唯一真值 = `mining.goods`。 */
+export function firstMissingGoods(
+  goods: Record<string, number>,
+  cost: Partial<Record<PlanetGoodId, number>> | undefined,
+): string | null {
+  for (const [id, need] of Object.entries(cost || {})) {
+    const have = goods[id] ?? 0;
+    if (have < (need ?? 0)) {
+      return `资源不足：${getPlanetGoodName(id)}不足（需要 ${need}）`;
+    }
+  }
+  return null;
+}
+
+/** 扣星产成本（返回**新的** goods，不改入参） */
+export function payGoods(
+  goods: Record<PlanetGoodId, number>,
+  cost: Partial<Record<PlanetGoodId, number>> | undefined,
+): Record<PlanetGoodId, number> {
+  const out = { ...goods };
+  for (const [id, need] of Object.entries(cost || {})) {
+    out[id as PlanetGoodId] = (out[id as PlanetGoodId] ?? 0) - (need ?? 0);
+  }
+  return out;
+}
+
+/** 星产成本文案（UI 唯一出口）：「寒晶×15」 */
+export function formatGoodsCost(cost: Partial<Record<PlanetGoodId, number>> | undefined): string {
+  return Object.entries(cost || {})
+    .map(([id, n]) => `${getPlanetGoodName(id)}×${n}`)
+    .join(' + ');
+}
+
 /** 能不能派舰队占点（返回中文原因便于 UI 直接渲染） */
 export function canStartDeploy(
   mining: MiningState,
@@ -180,6 +217,81 @@ export function canStartRescue(
   }
   if (site.graceTurns > 0) return { ok: true };
   return { ok: false, reason: '这个矿点没有遭到劫掠' };
+}
+
+/** 舰队能不能派去开采（**唯一真值**：reducer 守卫与 UI 的可用性都读它）
+ *
+ *  规则（用户 2026-12-04 裁定）：
+ *   ① **带防守标签的舰队不能去占点/清剿**（防守是殖民地的事，别把守家的船抽走）；
+ *   ② **同一支舰队不能同时挂在两个矿点**（占点在途 / 驻守 / 清剿在途 三个槽位都算占用）；
+ *   ③ 正在出征的舰队不能派；
+ *   ④ `allowNodeId` = 目标矿点：**允许**用该矿点自己的驻守舰队去清剿它（它本来就在那儿 ✓）。
+ */
+export function canUseFleetForMining(
+  state: { fleets: { id: string; name: string; shipIds: string[]; defending: boolean }[]; expedition: { fleetId: string } | null; mining: MiningState },
+  fleetId: string,
+  allowNodeId?: string,
+): { ok: true } | { ok: false; reason: string } {
+  const fleet = state.fleets.find((f) => f.id === fleetId);
+  if (!fleet) return { ok: false, reason: '这支舰队不存在' };
+  if (fleet.shipIds.length === 0) return { ok: false, reason: `${fleet.name}没有战舰` };
+  if (fleet.defending) return { ok: false, reason: `${fleet.name}带着防守标签，先取消防守才能派去开采` };
+  if (state.expedition && state.expedition.fleetId === fleetId) {
+    return { ok: false, reason: `${fleet.name}正在出征，回不来` };
+  }
+  for (const [nodeId, site] of Object.entries(state.mining.sites)) {
+    if (allowNodeId && nodeId === allowNodeId) continue;
+    if (site.deployFleetId === fleetId || site.garrisonFleetId === fleetId || site.rescueFleetId === fleetId) {
+      const def = PLANET_GOOD_BY_NODE[nodeId];
+      return { ok: false, reason: `${fleet.name}已经在${def ? def.name : nodeId}矿点，一支舰队只能守一处` };
+    }
+  }
+  return { ok: true };
+}
+
+// ---------------- 舰队占用（战斗侧互斥的唯一真值）----------------
+//
+// 互斥**两个方向都要挡**（AGENTS 第九节「只挡一边等于没挡」）：
+//   ① 采矿侧：带防守标签 / 出征中的舰队不能派去开采（`canUseFleetForMining`）；
+//   ② 战斗侧：被开采占用的舰队不能出征 / 打防守标签 / 编成（本小节的 `findMiningAssignment`）。
+// ② 的判据**只有这一份**：`lib/battle/expedition.canStartExpedition` 与
+// `lib/battle/hangar.canToggleDefending / canAddShip / canRemoveShip / canDeleteFleet`
+// 都调它，reducer 的守卫又调那些函数 —— 不许在任何地方再扫一遍 `mining.sites`。
+
+/** 一支舰队被开采占用的槽位 */
+export type MiningAssignmentKind = 'deploy' | 'garrison' | 'rescue';
+
+export interface MiningAssignment {
+  /** 占用它的矿点（星球节点 id） */
+  nodeId: string;
+  /** 占用方式：占点/重新部署在途 / 驻守 / 清剿（虫洞）在途 */
+  kind: MiningAssignmentKind;
+}
+
+/**
+ * 这支舰队现在被星产开采占用吗？占用 → 返回矿点与槽位；没有 → null。
+ * **唯一真值**：采矿侧与战斗侧共用（交接文档 G1）。
+ * 无殖民地 / 没有 mining 字段的旧形态不会进来（`state.mining` 由存档兜底保证存在）。
+ */
+export function findMiningAssignment(
+  state: { mining: MiningState },
+  fleetId: string,
+): MiningAssignment | null {
+  for (const [nodeId, site] of Object.entries(state.mining.sites)) {
+    if (site.garrisonFleetId === fleetId) return { nodeId, kind: 'garrison' };
+    if (site.deployFleetId === fleetId) return { nodeId, kind: 'deploy' };
+    if (site.rescueFleetId === fleetId) return { nodeId, kind: 'rescue' };
+  }
+  return null;
+}
+
+/** 被开采占用时给玩家看的中文原因（**唯一出口**；战斗侧与机库都读它，UI 不许自己拼） */
+export function miningAssignmentReason(a: MiningAssignment): string {
+  const def = PLANET_GOOD_BY_NODE[a.nodeId];
+  const name = def ? def.name : a.nodeId;
+  if (a.kind === 'garrison') return `这支队正在${name}矿点驻守，先「召回驻守舰队」才能出征、打防守标签或编队`;
+  if (a.kind === 'deploy') return `这支队正在前往${name}矿点的航路上，抵达前不能出征、打防守标签或编队`;
+  return `这支队正在紧急虫洞跃迁去${name}矿点清剿，返回前不能出征、打防守标签或编队`;
 }
 
 /** 该矿点是否需要“重新部署”才能恢复（停产 + 已清剿） */
@@ -295,7 +407,9 @@ export type MiningEventKind =
   | 'raid_cleared'
   | 'rescue_failed'
   | 'capped'
-  | 'produced';
+  | 'produced'
+  | 'star_halted'
+  | 'star_resumed';
 
 export interface MiningEvent {
   kind: MiningEventKind;
@@ -313,14 +427,34 @@ export interface MiningTickResult {
   garrisonBattles: { nodeId: string; fleetId: string }[];
   /** 需要开打：清剿战（虫洞抵达） */
   rescueBattles: { nodeId: string; fleetId: string }[];
+  /** 星产建筑本回合的供料结果：defId → 是否供料到位。
+   *  reducer 用它写回 `colony.buildings[].starved`（`!fed`），效果开关再读那一位。 */
+  starBuildingFed: Record<string, boolean>;
+}
+
+/** 本回合要吃料的一座星产建筑（由 `lib/colony/starBuildings.starUpkeepTargets` 给出） */
+export interface MiningUpkeepTarget {
+  defId: string;
+  /** 建筑显示名（事件文案用，避免 mining 层 import 建筑数据） */
+  defName: string;
+  goodId: PlanetGoodId;
+  goodName: string;
+  /** 每回合消耗 */
+  perTurn: number;
+  /** 上一回合是否停摆（只用来判断"刚停摆 / 刚恢复"，好写一条事件） */
+  wasStarved: boolean;
 }
 
 export interface MiningTickContext {
   turn: number;
   /** 殖民地所在星球节点（null = 还没有殖民地） */
   colonyNodeId: string | null;
-  /** 是否有「前哨指挥所」（M2 才可能为 true） */
+  /** 是否有「前哨指挥所」（B44，**生效时** → 所有星产库存上限 +20） */
   hasOutpost: boolean;
+  /** 星产产出加成（荧光生物室 B42 生效时 +1；缺省 0） */
+  outputBonus?: number;
+  /** 本回合要吃料的星产建筑（缺省 = 没有建筑，不吃料） */
+  starBuildings?: MiningUpkeepTarget[];
   /** 随机源（0~1）；缺省 `Math.random` —— 脚本可注入固定值 */
   rng?: () => number;
 }
@@ -403,7 +537,7 @@ export function processMiningTurn(mining: MiningState, ctx: MiningTickContext): 
           });
         }
       } else {
-        const bonus = site.source === 'colony' ? MINING_COLONY_BONUS : 0;
+        const bonus = (site.source === 'colony' ? MINING_COLONY_BONUS : 0) + (ctx.outputBonus ?? 0);
         const rolled = def.outputMin + Math.floor(rng() * (def.outputMax - def.outputMin + 1));
         const amount = Math.max(1, rolled + bonus);
         const gained = Math.min(amount, cap - have);
@@ -424,7 +558,36 @@ export function processMiningTurn(mining: MiningState, ctx: MiningTickContext): 
 
   next = { ...next, sites };
 
-  // ⑤ 矿区劫掠：全局每回合一次 8%，命中后随机挑一个"可被劫掠"的矿点
+  // ⑤ 星产建筑每回合吃料（§15.3：**先扣星产 → 再算效果**；不足 → 本回合停摆，建筑永不拆除/降级）
+  //    判定顺序固定：产出（④）→ 扣料（⑤）→ 效果（后续读取 starved 位的各处）。
+  const starBuildingFed: Record<string, boolean> = {};
+  for (const b of ctx.starBuildings ?? []) {
+    const have = next.goods[b.goodId] ?? 0;
+    if (have >= b.perTurn) {
+      next = { ...next, goods: { ...next.goods, [b.goodId]: have - b.perTurn } };
+      starBuildingFed[b.defId] = true;
+      if (b.wasStarved) {
+        events.push({
+          kind: 'star_resumed',
+          nodeId: '',
+          goodId: b.goodId,
+          text: `${b.defName}恢复运转：${b.goodName}供料到位（每回合 −${b.perTurn}）`,
+        });
+      }
+    } else {
+      starBuildingFed[b.defId] = false;
+      if (!b.wasStarved) {
+        events.push({
+          kind: 'star_halted',
+          nodeId: '',
+          goodId: b.goodId,
+          text: `${b.defName}停摆：${b.goodName}不足（需 ${b.perTurn}/回合，库存 ${have}）`,
+        });
+      }
+    }
+  }
+
+  // ⑥ 矿区劫掠：全局每回合一次 8%，命中后随机挑一个"可被劫掠"的矿点
   const targets = ALL_PLANET_GOOD_IDS
     .map((id) => getPlanetGood(id))
     .filter((def): def is PlanetGoodDef => !!def)
@@ -452,7 +615,7 @@ export function processMiningTurn(mining: MiningState, ctx: MiningTickContext): 
     }
   }
 
-  return { mining: next, events, deployArrived, garrisonBattles, rescueBattles };
+  return { mining: next, events, deployArrived, garrisonBattles, rescueBattles, starBuildingFed };
 }
 
 /** 停产矿点已清剿 → 重新部署提示文案（唯一出口） */

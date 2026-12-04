@@ -15,7 +15,6 @@ import type { GameState } from '@/types/game';
 import type { PlanetGoodId } from '@/types/mining';
 import {
   ALL_PLANET_GOOD_IDS,
-  OUTPOST_BUILDING_ID,
   getPlanetGood,
   getStockCap,
   type PlanetGoodDef,
@@ -23,8 +22,10 @@ import {
 import { GALAXY_NODE_MAP } from '@/data/galaxy/nodes';
 import { isNodeDiscovered } from '@/lib/galaxy/knowledge';
 import { getGalaxyTurns } from '@/lib/galaxy/graph';
-import { getBlockedNodeIds } from '@/lib/galaxy/access';
-import { MINING_RAID_ENEMY_NAME, MINING_RESCUE_COOLDOWN } from '@/lib/mining/miningTurn';
+import { getBlockedNodeIds, getCurrentFactionId } from '@/lib/galaxy/access';
+import { getPlanetGoodSellUnitPrice, getPlanetGoodSellRevenue } from '@/lib/turn/tradePrice';
+import { MINING_RAID_ENEMY_NAME, MINING_RESCUE_COOLDOWN, MINING_COLONY_BONUS, canUseFleetForMining, isSiteCapped } from '@/lib/mining/miningTurn';
+import { hasOutpostOf, starOutputBonusOf } from '@/lib/colony/starBuildings';
 
 /** 行排序权重（小 → 前） */
 const TONE_ORDER = { danger: 0, warn: 1, info: 2, ok: 3, muted: 4 } as const;
@@ -67,6 +68,8 @@ export interface MiningOverviewView {
   totalText: string;
   /** 有没有殖民地（没有时区块顶部提示"先建立殖民地"） */
   hasColony: boolean;
+  /** 可派舰队（防守标签 / 已在别处 / 出征中 都会带原因） */
+  fleets: MiningFleetOption[];
 }
 
 /** 殖民地所在星球节点（唯一真值 = ship.galaxy.colonizedNodeId） */
@@ -74,11 +77,9 @@ export function colonyNodeIdOf(state: GameState): string | null {
   return state.ships[0]?.galaxy?.colonizedNodeId ?? null;
 }
 
-/** 前哨指挥所（B44）是否已建成（M2 才有数据；在那之前恒 false） */
+/** 前哨指挥所（B44）是否生效（建成 + 入驻 + 本回合供料到位；唯一判据 = starBuildings.isStarBuildingActive） */
 export function hasOutpost(state: GameState): boolean {
-  // `BuildingInstance` 的完成标记是 `active`（见 types/colony.ts），不是 `built`
-  const b = state.ships[0]?.colony?.buildings ?? [];
-  return b.some((x) => x.defId === OUTPOST_BUILDING_ID && x.active);
+  return hasOutpostOf(state.ships[0]?.colony);
 }
 
 /** 在途文案（N 下限 1；不在途返回空串）—— 与 expeditionEtaText 同口径 */
@@ -116,11 +117,78 @@ export function miningStockText(state: GameState): string {
   return `星产 ${have}/${cap}`;
 }
 
-/** 每回合产出区间文案：「2~4 / 回合」（殖民地星球 +1） */
-export function outputRangeText(def: PlanetGoodDef, isColonySite: boolean): string {
-  const lo = def.outputMin + (isColonySite ? 1 : 0);
-  const hi = def.outputMax + (isColonySite ? 1 : 0);
-  return `${lo}~${hi} / 回合`;
+/** 每回合产出区间文案：「2~4 / 回合」（殖民地星球 +1；荧光生物室 B42 生效时再 +outputBonus） */
+export function outputRangeText(def: PlanetGoodDef, isColonySite: boolean, outputBonus = 0): string {
+  const bonus = (isColonySite ? MINING_COLONY_BONUS : 0) + outputBonus;
+  return `${def.outputMin + bonus}~${def.outputMax + bonus} / 回合`;
+}
+
+/**
+ * 「资源收支」总览里的**星产产出行**（文档 §12.8 H1 硬要求）。
+ *
+ * 为什么不是"上回合实际产出"：星产是**随机区间**产出（且受仓满暂停影响），
+ * 写一个上一回合的定值会和玩家看到的未来回合对不上。这里给的是**每回合区间合计** +
+ * 逐矿点明细（「生机素 5~7 · 寒晶 2~4」），与殖民地各项"每回合 +N"同一口径。
+ * ⚠ 唯一出口：组件只渲染 `rangeText` / `detailText`，不许自己再算（AGENTS §三）。
+ */
+export interface MiningIncomeView {
+  /** 有没有可展示的内容（没有任何矿点/全部未占有 → false，资源收支不渲染该行） */
+  show: boolean;
+  /** 在产矿点的每回合产出合计区间（仓满暂停的不计入） */
+  min: number;
+  max: number;
+  /** 区间文案（唯一出口）：「2~4 / 回合」；全部仓满时是「0（全部仓满暂停）」 */
+  rangeText: string;
+  /** 逐矿点明细：「寒晶 2~4 · 生机素 5~7」；与仓满提示用「 · 」连成一句 */
+  detailText: string;
+  /** 仓满暂停的矿点数（>0 时明细里会写出来） */
+  cappedSites: number;
+}
+
+export function miningIncomeView(state: GameState): MiningIncomeView {
+  const hasOutpostNow = hasOutpost(state);
+  const outputBonus = starOutputBonusOf(state.ships[0]?.colony);
+  let min = 0;
+  let max = 0;
+  let cappedSites = 0;
+  const parts: string[] = [];
+  for (const id of ALL_PLANET_GOOD_IDS) {
+    const def = getPlanetGood(id);
+    if (!def) continue;
+    const site = state.mining.sites[def.nodeId];
+    if (!site || site.state !== 'normal') continue;
+    if (isSiteCapped(state.mining, def, hasOutpostNow)) {
+      cappedSites += 1;
+      continue;
+    }
+    const isColonySite = site.source === 'colony';
+    const bonus = (isColonySite ? MINING_COLONY_BONUS : 0) + outputBonus;
+    const lo = def.outputMin + bonus;
+    const hi = def.outputMax + bonus;
+    min += lo;
+    max += hi;
+    parts.push(`${def.name} ${lo}~${hi}`);
+  }
+  const show = parts.length > 0 || cappedSites > 0;
+  const suffix = cappedSites > 0 ? ` · ${cappedSites} 处仓满暂停` : '';
+  return {
+    show,
+    min,
+    max,
+    rangeText: parts.length > 0 ? `${min}~${max} / 回合` : '0（全部仓满暂停）',
+    detailText: parts.length > 0 ? `${parts.join(' · ')}${suffix}` : '',
+    cappedSites,
+  };
+}
+
+/** 可派舰队（含不可用原因）：**UI 不许自己判**，一律读这里 */
+export interface MiningFleetOption {
+  id: string;
+  name: string;
+  shipCount: number;
+  ok: boolean;
+  /** ok=false 时的中文原因（写在行内，手机端没有 hover） */
+  reason: string;
 }
 
 /** 矿点区块的整份渲染模型（组件只渲染它，不再自己判断） */
@@ -128,6 +196,8 @@ export function miningOverview(state: GameState): MiningOverviewView {
   const ship = state.ships[0];
   const colonyNodeId = colonyNodeIdOf(state);
   const hasColony = !!colonyNodeId;
+  /** 荧光生物室（B42）生效时的全星产 +1（唯一判据 = starBuildings） */
+  const outputBonus = starOutputBonusOf(ship?.colony);
   const rows: MiningRowView[] = [];
 
   const blocked = state.factionReputation ? getBlockedNodeIds(state.factionReputation) : [];
@@ -155,7 +225,7 @@ export function miningOverview(state: GameState): MiningOverviewView {
 
     if (site.state === 'unclaimed') {
       stateLabel = '未占有';
-      detailText = `${stockText} · ${outputRangeText(def, false)}`;
+      detailText = `${stockText} · ${outputRangeText(def, false, outputBonus)}`;
       tone = 'muted';
       actionKind = 'claim';
       actionLabel = '派舰队占点';
@@ -199,7 +269,7 @@ export function miningOverview(state: GameState): MiningOverviewView {
         tone = 'warn';
       } else {
         stateLabel = isColonySite ? '殖民地 · 自动产出' : '正常';
-        detailText = `${stockText} · ${outputRangeText(def, isColonySite)}`;
+        detailText = `${stockText} · ${outputRangeText(def, isColonySite, outputBonus)}`;
         tone = 'ok';
       }
     }
@@ -207,7 +277,8 @@ export function miningOverview(state: GameState): MiningOverviewView {
     const secondary: { kind: 'recall' | 'abandon'; label: string }[] = [];
     if (site.source === 'claimed') {
       if (site.garrisonFleetId) secondary.push({ kind: 'recall', label: '召回驻守舰队' });
-      secondary.push({ kind: 'abandon', label: '弃占' });
+      // 在途（占点 / 重新部署）不能弃占（文档 §12.8 H5，与 reducer 守卫同口径）
+      if (site.state !== 'deploying') secondary.push({ kind: 'abandon', label: '弃占' });
     }
 
     if (site.rescueCooldownUntil > state.turn && actionKind === 'rescue' && !actionHint) {
@@ -261,11 +332,23 @@ export function miningOverview(state: GameState): MiningOverviewView {
   const claimed = rows.filter((r) => r.stateLabel !== '未占有').length;
   const summaryText = totalHave > 0 ? `星产 ${totalHave}` : '';
 
+  const fleetOptions: MiningFleetOption[] = (state.fleets ?? []).map((f) => {
+    const g = canUseFleetForMining(state, f.id);
+    return {
+      id: f.id,
+      name: f.name,
+      shipCount: f.shipIds.length,
+      ok: g.ok,
+      reason: g.ok ? '' : g.reason,
+    };
+  });
+
   return {
     rows,
     summaryText,
     totalText: `库存合计 ${totalHave}/${totalCap} · 已占有 ${claimed}`,
     hasColony,
+    fleets: fleetOptions,
   };
 }
 
@@ -279,21 +362,28 @@ export interface PlanetGoodTradeRow {
   totalGold: number;
 }
 
-/** 星产卖出模型（数量与上限都读 `mining.goods`，见 AGENTS §12.8 H6） */
+/** 星产卖出模型（数量与上限都读 `mining.goods`，见 AGENTS §12.8 H6）
+ *  单价 = `tradePrice.getPlanetGoodSellUnitPrice`（受声望与距离折价、**不受特产 buff 影响**，L4）。
+ *  ⚠ 显示与结算同源：`SELL_PLANET_GOODS` 也调同一对函数（`getPlanetGoodSellUnitPrice` + `getPlanetGoodSellRevenue`）。 */
 export function planetGoodTradeRows(state: GameState): PlanetGoodTradeRow[] {
+  const ship = state.ships[0];
+  const factionId = ship ? getCurrentFactionId(ship) : null;
+  const reputation = factionId && state.factionReputation ? (state.factionReputation[factionId] ?? 0) : 0;
+  const sellMultiplier = factionId && state.factionSellMultipliers ? (state.factionSellMultipliers[factionId] ?? 1) : 1;
   const rows: PlanetGoodTradeRow[] = [];
   for (const id of ALL_PLANET_GOOD_IDS) {
     const def = getPlanetGood(id);
     if (!def) continue;
     const amount = planetGoodAmount(state, id);
     if (amount <= 0) continue;
+    const unitPrice = getPlanetGoodSellUnitPrice(def.basePrice, reputation, sellMultiplier);
     rows.push({
       goodId: id,
       name: def.name,
-      unitPrice: def.basePrice,
+      unitPrice,
       amount,
       sellable: amount,
-      totalGold: def.basePrice * amount,
+      totalGold: getPlanetGoodSellRevenue(unitPrice, amount),
     });
   }
   return rows;

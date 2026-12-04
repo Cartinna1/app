@@ -1,6 +1,5 @@
 import { memo, useMemo, useState } from 'react';
 import { Pickaxe, AlertTriangle, Package, ArrowLeft } from 'lucide-react';
-import type { BattleFleet } from '@/types/battle';
 import type { PlanetGoodId } from '@/types/mining';
 import type { MiningOverviewView, PlanetGoodTradeRow } from '@/lib/mining/miningView';
 
@@ -8,16 +7,14 @@ import type { MiningOverviewView, PlanetGoodTradeRow } from '@/lib/mining/mining
  * 机库 · 总览 底部的「矿点」区块（M1-C）。
  *
  * ⚠ 这里**只渲染** `miningOverview` / `planetGoodTradeRows` 给出的东西 —— 状态文案、能不能点、
- *   原因、在途文案全在 `lib/mining/miningView.ts`（AGENTS §三：组件不许自己判断）。
+ *   原因、在途文案、**哪支舰队能派**全在 `lib/mining/*`（AGENTS §三：组件不许自己判断）。
  * ⚠ 本区块是"矿点总台"，**不是页签**：机库仍然是四个标签（总览 / 卡库 / 船坞 / 编队）。
  */
 interface MiningSectionProps {
+  /** 矿点区块的整份渲染模型（含 `fleets`：可派舰队 + 不可派原因） */
   view: MiningOverviewView;
   /** 星产库存（卖出用；数量与可卖上限都来自 mining.goods） */
   tradeRows: PlanetGoodTradeRow[];
-  fleets: BattleFleet[];
-  /** 正在出征的舰队 id（null = 没有出征）：不许用来占点/清剿 */
-  expeditionFleetId: string | null;
   onClaim: (nodeId: string, fleetId: string) => void;
   onRedeploy: (nodeId: string, fleetId: string) => void;
   onRescue: (nodeId: string, fleetId: string) => void;
@@ -34,33 +31,23 @@ const TONE_CLASS: Record<string, string> = {
   muted: 'border-[#2b3550] bg-[#0f1729] text-slate-400',
 };
 
-function MiningSectionBase({
-  view,
-  tradeRows,
-  fleets,
-  expeditionFleetId,
-  onClaim,
-  onRedeploy,
-  onRescue,
-  onRecall,
-  onAbandon,
-  onSell,
-}: MiningSectionProps) {
+function MiningSectionBase({ view, tradeRows, onClaim, onRedeploy, onRescue, onRecall, onAbandon, onSell }: MiningSectionProps) {
   /** 当前选中的舰队（占点 / 清剿共用；null = 还没选） */
   const [fleetId, setFleetId] = useState<string>('');
   const [sellQty, setSellQty] = useState<Record<string, number>>({});
 
-  /** 可选舰队：排除正在出征的 */
-  const pickable = useMemo(
-    () => fleets.filter((f) => f.id !== expeditionFleetId && f.shipIds.length > 0),
-    [fleets, expeditionFleetId],
-  );
+  /** 可派 / 不可派：**全部来自 view.fleets**（lib 判过：防守标签 / 已在别的矿点 / 出征中） */
+  const pickable = useMemo(() => view.fleets.filter((f) => f.ok), [view.fleets]);
+  const blocked = useMemo(() => view.fleets.filter((f) => !f.ok), [view.fleets]);
   const selected = pickable.find((f) => f.id === fleetId) ?? null;
-  const fleetHint = !pickable.length
-    ? '没有可用舰队 —— 先到「编队」标签建一支（出征中的舰队不能派去挖矿）'
-    : selected
-      ? `将派出：${selected.name}（${selected.shipIds.length} 艘）`
-      : '先在下面选一支舰队，再点矿点上的按钮';
+
+  const fleetHint = !view.fleets.length
+    ? '还没有舰队 —— 先到「编队」标签建一支'
+    : !pickable.length
+      ? '没有可派的舰队（原因见下）'
+      : selected
+        ? `将派出：${selected.name}（${selected.shipCount} 艘）`
+        : '先选一支舰队，再点矿点上的按钮';
 
   const run = (kind: 'claim' | 'redeploy' | 'rescue', nodeId: string) => {
     if (!selected) return;
@@ -84,7 +71,7 @@ function MiningSectionBase({
         </p>
       ) : null}
 
-      {/* 选舰队（占点 / 清剿共用一支） */}
+      {/* 选舰队（占点 / 重新部署 / 清剿共用一支） */}
       {pickable.length > 0 ? (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <span className="text-[11px] text-slate-500">派哪支舰队：</span>
@@ -96,7 +83,7 @@ function MiningSectionBase({
             <option value="">（未选择）</option>
             {pickable.map((f) => (
               <option key={f.id} value={f.id}>
-                {f.name}（{f.shipIds.length} 艘）
+                {f.name}（{f.shipCount} 艘）
               </option>
             ))}
           </select>
@@ -105,6 +92,13 @@ function MiningSectionBase({
       ) : (
         <p className="mt-2 text-[11px] text-amber-400">{fleetHint}</p>
       )}
+
+      {/* 不可派的舰队 + 原因（防守标签 / 已在别的矿点 / 出征中）—— 行内说明，手机端没有 hover */}
+      {blocked.length > 0 ? (
+        <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+          不可派：{blocked.map((f) => `${f.name}（${f.reason}）`).join('；')}
+        </p>
+      ) : null}
 
       {/* 矿点列表 */}
       {view.rows.length === 0 ? (
@@ -207,6 +201,7 @@ function MiningSectionBase({
       <p className="mt-2 flex items-start gap-1 text-[11px] leading-relaxed text-slate-600">
         <AlertTriangle size={11} className="mt-0.5 shrink-0" />
         矿点占有后**每回合**产出，舰队可以召回；被劫掠会先宽限 2 回合、然后停产 —— 打退劫掠队并重新部署才恢复。
+        带「防守」标签的舰队不能派去开采，同一支舰队也只能守一处矿点。
       </p>
     </div>
   );

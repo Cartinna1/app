@@ -9,16 +9,23 @@
 // 修改资产口径时只需改这里，UI 与结算不会再分叉。
 
 import type { Mothership, Stock, RawMaterial, Product } from '@/types/game';
+import { getPlanetGood } from '@/data/planetGoods';
 
 /**
  * 计算舰队总资产（不含售价加成）。
- * 构成：现金 - 贷款未还 + 持仓股票市值 + 原料库存市值 + 产品库存标价。
+ * 构成：现金 - 贷款未还 + 持仓股票市值 + 原料库存市值 + 产品库存标价 + **星产库存（按 basePrice）**。
+ *
+ * ⚠ 星产计入总资产是**用户 2026-12-03 裁定**（docs/04 §12.7 S1：
+ *   「算 ✓ 与原料同口径 ✓ 会轻微抬高股息」）。数量口径与原料一致：只算持有量，不算上限/产出。
+ *   唯一真值仍是本函数 —— 股息（`shipTurn`）与总览显示都读它。
  */
 export function getShipTotalAssets(
   ship: Mothership,
   stocks: Stock[],
   materials: RawMaterial[],
-  products: Product[]
+  products: Product[],
+  /** 星产库存（`mining.goods`；缺省 = 没有星产，旧调用点/纯逻辑测试可不传） */
+  planetGoods: Record<string, number> = {}
 ): number {
   let total = ship.gold;
   const loanDebt = ship.loans.reduce((sum, l) => sum + (l.totalRepay - l.repaid), 0);
@@ -38,6 +45,12 @@ export function getShipTotalAssets(
   ship.products.forEach((p) => {
     const product = products.find((pr) => pr.id === p.productId);
     if (product) total += product.currentSellPrice;
+  });
+
+  // 星产按 basePrice 估值（与原料同口径；价格表唯一真值 = data/planetGoods）
+  Object.entries(planetGoods).forEach(([goodId, count]) => {
+    const def = getPlanetGood(goodId);
+    if (def && count > 0) total += def.basePrice * count;
   });
 
   return Math.round(total);

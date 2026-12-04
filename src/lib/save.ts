@@ -53,6 +53,9 @@ export const BGM_MUTED_KEY = 'bgm_muted';
  *       与"旧档不该凭空多出一批委托、也不该凭空多出一条冷却"一致）。
  *     ⚠ 本版只让字段**先存在**，暂时没有任何读写方（业务逻辑在后续步骤接入）。 */
 export const SAVE_VERSION = 10;
+// ⚠ 星产建筑（M2，B35~B44）**不升版本**：`BuildingInstance.starved` 是可选字段（老档没有 = 未停摆），
+//   而 `colony.buildings` 本来就整体入档；`ResearchTech.costGoods` / `BuildingDef.costGoods` 是纯数据字段。
+//   与 `Stock.delisted / restructures` 同规矩：旧档缺字段即"从未停摆过"，stateFromSave 不需要迁移分支。
 
 /** 存档结构校验（防止损坏/恶意存档导致崩溃） */
 export function validateSaveData(data: unknown): data is Record<string, unknown> {

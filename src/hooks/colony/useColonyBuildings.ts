@@ -4,6 +4,7 @@ import { getBuildingDef } from '@/data/colony/buildings';
 import { getEffectiveMaxCount, getBuildingCostProfile, getBuildingRefundProfile } from '@/lib/colony/costs';
 import { createUid } from '@/lib/id';
 import { pushGoldLog } from '@/lib/turn/goldLog';
+import { firstMissingGoods, payGoods } from '@/lib/mining/miningTurn';
 
 /** 殖民地建筑建造 / 取消 / 拆除（从 useColony 拆出） */
 export function useColonyBuildings(
@@ -54,6 +55,10 @@ export function useColonyBuildings(
             }
           }
         }
+        // 星产成本（星产专属建筑 B35~B44 才有；校验/扣减唯一真值 = lib/mining/miningTurn）
+        // ⚠ 星产**不计入返还**（§12.7 S2：造了拆不退，防刷料）
+        const missingGoods = firstMissingGoods(prev.mining.goods, def.costGoods);
+        if (missingGoods) { result = { success: false, message: missingGoods }; return prev; }
         s.gold -= actualGoldCost;
         pushGoldLog(s, prev.turn, -actualGoldCost, `建造「${def.name}」`);
         if (def.costAlloy) s.alloy -= costProfile.alloy;
@@ -63,6 +68,10 @@ export function useColonyBuildings(
             s.materials[matId] = (s.materials[matId] || 0) - costProfile.materials[matId];
           }
         }
+        // 扣星产（返回时必须把 mining 一起写回，漏写会白扣）
+        const mining = def.costGoods
+          ? { ...prev.mining, goods: payGoods(prev.mining.goods, def.costGoods) }
+          : prev.mining;
         const uid = createUid(defId);
         s.colony.buildings = [...s.colony.buildings, {
           defId, uid, assignedPop: 0,
@@ -70,7 +79,7 @@ export function useColonyBuildings(
         }];
         result = { success: true, message: `开始建造「${def.name}」（${actualBuildTurns}回合）` };
         ships[0] = s;
-        return { ...prev, ships };
+        return { ...prev, ships, mining };
       },
     });
     return result;

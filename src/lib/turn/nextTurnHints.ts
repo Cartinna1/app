@@ -41,6 +41,7 @@ import { ALL_PLANET_GOOD_IDS, getPlanetGood, getStockCap } from '@/data/planetGo
 import { GALAXY_NODE_MAP } from '@/data/galaxy/nodes';
 import { MINING_GRACE_TURNS, MINING_RAID_ENEMY_NAME } from '@/lib/mining/miningTurn';
 import { hasOutpost, isNodeDiscoveredOf } from '@/lib/mining/miningView';
+import { starUpkeepViews } from '@/lib/colony/starBuildings';
 
 export type HintSeverity = 'danger' | 'warn' | 'info';
 
@@ -139,6 +140,26 @@ export function getNextTurnHints(state: GameState, ctx: NextTurnHintContext = {}
       if (have >= cap) {
         out.push({ id: `mining_capped_${def.id}`, severity: 'warn', text: `${name}仓满（${have}/${cap}），暂停产出 —— 用掉或卖掉` });
       }
+    }
+  }
+
+  // A0c 星产建筑停摆 / 将停摆（M2-3）：判定与文案全部来自 starBuildings（唯一真值），
+  //   不重写消耗算法（消耗量 = 产出区间下位中位数，starBuildingUpkeepOf 一处）。
+  for (const v of starUpkeepViews(colony, state.mining.goods)) {
+    if (v.status === 'unbuilt' || v.status === 'unstaffed') continue;
+    const name = getBuildingDef(v.defId)?.name ?? v.defId;
+    if (v.status === 'starved') {
+      out.push({
+        id: `star_building_starved_${v.defId}`,
+        severity: 'danger',
+        text: `${name}已停摆：${v.goodName}不足（需 ${v.perTurn}/回合，库存 ${v.stock}）—— 补上星产当回合恢复`,
+      });
+    } else if (v.turnsLeft < 2) {
+      out.push({
+        id: `star_building_low_${v.defId}`,
+        severity: 'warn',
+        text: `${name}下回合可能停摆：${v.goodName}只够 ${v.turnsLeft} 回合（每回合 ${v.perTurn}，库存 ${v.stock}）`,
+      });
     }
   }
 

@@ -15,8 +15,9 @@ import { createBattle } from './engine';
 
 /**
  * 建一场悬赏战斗：参战池 = 玩家选的舰队，敌方 = `enemyId`（血量/敌池由 engine 按 id 查表）。
+ * `bodyHp` = 玩家本体血量覆盖（星产建筑「磁轨装甲」B41 生效时 25 → 30；缺省 = engine 的 BODY_HP）。
  */
-export function createBountyBattle(enemyId: PirateBossId, fleet: ShipCardId[], seed: number): BattleState {
-  const base = createBattle({ seed, bossId: enemyId });
+export function createBountyBattle(enemyId: PirateBossId, fleet: ShipCardId[], seed: number, bodyHp?: number): BattleState {
+  const base = createBattle({ seed, bossId: enemyId, bodyHp });
   return { ...base, player: { ...base.player, pool: fleet.slice() } };
 }

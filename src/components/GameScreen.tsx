@@ -3,6 +3,7 @@ import type { GameState, EventOption, ResourceChange, ChoiceEvent } from '@/type
 import type { BattleAction, BattleFleet, PirateBossId, ShipCardId } from '@/types/battle';
 import type { PlanetGoodId } from '@/types/mining';
 import { ALL_PLANET_GOOD_IDS } from '@/data/planetGoods';
+import { miningIncomeView, planetGoodTradeRows } from '@/lib/mining/miningView';
 import type { DodgeReason } from '@/hooks/useEvent';
 import {
   LayoutDashboard,
@@ -302,6 +303,9 @@ export default function GameScreen({
   onToggleFleetDefending,
 }: GameScreenProps) {
   const [activeTab, setActiveTab] = useState<TabId>('overview');
+  /** 资源行的「星产」点一下 → 切到机库并把内部标签拉回「总览」（矿点区块在总览底部）。
+   *  用自增计数而不是布尔：连点两次也要能再次触发（L5：手机端没有 hover，必须可点）。 */
+  const [miningFocusTick, setMiningFocusTick] = useState(0);
   const [showConfirmNext, setShowConfirmNext] = useState(false);
   // 下一回合预告（唯一真值 lib/turn/nextTurnHints；确认弹窗与总览共用同一份）
   // 「未处理事件会消失」那条的判据不在 GameState 里（activeEvent 是组件态），由 useGameState 的
@@ -434,8 +438,12 @@ export default function GameScreen({
       onAcceptContract: onAcceptContract,
       onCompleteContract: onCompleteContract,
       onBlackMarketBuy: onBlackMarketBuy,
+      // 星产卖出（L1）：行模型由 lib/mining/miningView.planetGoodTradeRows 算好（含声望/距离折价后的单价），
+      // UI 只渲染；数量与可卖上限同源于 mining.goods
+      planetGoodRows: planetGoodTradeRows(gameState),
+      onSellPlanetGoods,
     };
-  }, [currentShip, gameState, onTravelToNode, onBuySpecialty, onSellSpecialty, onExploreFaction, onInvestFaction, onGatherIntel, onAcceptContract, onCompleteContract, onBlackMarketBuy]);
+  }, [currentShip, gameState, onTravelToNode, onBuySpecialty, onSellSpecialty, onExploreFaction, onInvestFaction, onGatherIntel, onAcceptContract, onCompleteContract, onBlackMarketBuy, onSellPlanetGoods]);
 
   const confirmNextTurn = () => {
     setShowConfirmNext(false);
@@ -522,13 +530,22 @@ export default function GameScreen({
                   <span className="text-[10px] text-purple-400">星尘</span>
                   <span className="text-purple-300 font-bold text-sm">{currentShip.stardust}</span>
                 </div>
-                {/* 星产汇总（M1-C）：只显示总数，明细在 机库 → 总览 → 矿点（H8：不挤爆资源行） */}
+                {/* 星产汇总（M1-C）：只显示总数，明细在 机库 → 总览 → 矿点（H8：不挤爆资源行）
+                    L5：手机端没有 hover，点一下直接跳到机库的矿点区块（不能只靠 title） */}
                 {planetGoodTotal > 0 ? (
-                  <div className="flex items-center gap-1" title="星产明细见 机库 → 总览 → 矿点">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('hangar');
+                      setMiningFocusTick((n) => n + 1);
+                    }}
+                    title="星产明细见 机库 → 总览 → 矿点"
+                    className="flex items-center gap-1 rounded px-0.5 hover:bg-cyan-900/30"
+                  >
                     <Package size={11} className="text-cyan-400" />
                     <span className="text-[10px] text-cyan-400">星产</span>
                     <span className="text-cyan-300 font-bold text-sm">{planetGoodTotal}</span>
-                  </div>
+                  </button>
                 ) : null}
               </div>
               {/* 总资产 - 桌面端显示 */}
@@ -794,12 +811,14 @@ export default function GameScreen({
       onRecallMining={onRecallMining}
       onAbandonMining={onAbandonMining}
       onSellPlanetGoods={onSellPlanetGoods}
+      focusMiningTick={miningFocusTick}
             />
           </div>
           {currentShip && (
           <div className={activeTab === 'colony' ? '' : 'hidden'}>
             <ColonyPanel
               ship={currentShip}
+              planetGoods={gameState.mining.goods}
               onFoundColony={onFoundColony}
               onBuild={onBuildColonyBuilding}
               onRecruitPop={onRecruitPop}
@@ -1160,6 +1179,8 @@ function OverviewTab({
         const stardustParts = colonyParts('stardust');
         const goldParts = colonyParts('gold');
         const rpParts = colonyParts('research');
+        // 星产产出（H1 硬要求）：**区间**而不是上回合实际值 —— 唯一出口 lib/mining/miningView.miningIncomeView
+        const miningIncome = miningIncomeView(gameState);
         // 动态/随机来源（无法计入固定数字，只能文字说明）。
         // 清单与数值走唯一真值 getDynamicIncomeLines（与 processShipTurn 的实际发放同源），
         // 金币类按**饥荒减半后的实收**显示并标注（历史上这里是硬编码的 3/10/2~4 文案）。
@@ -1181,6 +1202,13 @@ function OverviewTab({
               {colGold + shipGold > 0 && <div><span className="text-slate-500">金币产出:</span> <span className="text-yellow-400 font-bold">+{colGold + shipGold}</span><span className="text-slate-500">{goldParts.text}</span></div>}
               {colRP > 0 && <div><span className="text-slate-500">科研产出:</span> <span className="text-cyan-400 font-bold">+{colRP}</span><span className="text-slate-500">{rpParts.text}</span></div>}
               {(() => { const mc: Record<string,string> = MATERIAL_NAME_MAP; return Object.entries(colMats).map(([k,v]) => v>0 && <div key={k}><span className="text-slate-500">{mc[k]||k}:</span> <span className="text-amber-400 font-bold">+{v}</span><span className="text-slate-500">{colonyParts('material', k).text}</span></div>); })()}
+              {miningIncome.show && (
+                <div>
+                  <span className="text-slate-500">星产产出:</span>{' '}
+                  <span className="text-cyan-400 font-bold">{miningIncome.rangeText}</span>
+                  {miningIncome.detailText ? <span className="text-slate-500"> ({miningIncome.detailText})</span> : null}
+                </div>
+              )}
               {dynamicNotes.length > 0 && (
                 <div className="col-span-2 mt-1 pt-1 border-t border-slate-700/50 text-slate-500">
                   其它动态收益（不计入上方固定合计）：{dynamicNotes.join('；')}

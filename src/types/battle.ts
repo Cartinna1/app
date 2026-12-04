@@ -296,6 +296,10 @@ export interface BattleState {
   boss: BattleSideState;
   /** 本场得失（结算时填；有它 = 已结算但面板还开着，见 reducer 的 `END_BATTLE`） */
   settlement?: BattleSettlement;
+  /** **运行期**敌人显示名覆盖（不进存档；BattleTab → BossPanel 的 `nameOverride` 读它）。
+   *  唯一写入点：矿区劫掠战（`lib/battle/miningRaid.asMiningRaidBattle`，显示「采矿劫掠队」）。
+   *  缺省 = 按 `bossId` 查静态名（掠夺战另有 `raid.raidEnemyName` 的规则，见 BattleTab）。 */
+  enemyNameOverride?: string;
 }
 
 /** 调用方的动作结果（统一形状，UI 直接读 ok/msg） */
@@ -415,6 +419,10 @@ export interface CreateBattleOptions {
   fleet?: 'starter' | 'all';
   /** 不传则掷骰（消耗一次随机数）；传了则直接采用 */
   playerFirst?: boolean;
+  /** 玩家本体血量覆盖（不传 = `BODY_HP` 25）。
+   *  用途：星产建筑「磁轨装甲」（B41）生效时 +5 → 30。**建场时定死，战斗中不追溯**
+   *  （docs/04 §15.3：已开打的按建场血量打完，下一场战斗才生效/失效）。与 `carddemo/engine.js` 同步。 */
+  bodyHp?: number;
 }
 
 /** damageUnit 的返回（击毁与溢出伤害） */

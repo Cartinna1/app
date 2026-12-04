@@ -19,7 +19,7 @@ import { rollMarketBuyStock, rollMarketSellDemand } from '@/lib/turn/factionTurn
 import { createUid } from '@/lib/id';
 import { migrateSave } from '@/lib/save';
 import { getCurrentFactionId } from '@/lib/galaxy/access';
-import { createBattle, cloneBattleState, deploy, attack, endTurn, resolvePending, aiTurn } from '@/lib/battle/engine';
+import { createBattle, cloneBattleState, deploy, attack, endTurn, resolvePending, aiTurn, BODY_HP } from '@/lib/battle/engine';
 import {
   RAID_LOOT_EVENT,
   grantBattleRewards,
@@ -63,14 +63,17 @@ import {
   withoutActiveBounty,
 } from '@/lib/turn/bounties';
 import { createBountyBattle } from '@/lib/battle/bountyBattle';
+import { asMiningRaidBattle } from '@/lib/battle/miningRaid';
 import { bossDropText, mergeDrops, rollBossDrop } from '@/lib/turn/bossDrops';
 // ===== 星产与开采（M1-B）=====
 import {
   MINING_CLAIM_GOLD,
+  canUseFleetForMining,
   MINING_RAID_ENEMY_NAME,
   abandonSite,
   canStartDeploy,
   canStartRescue,
+  findMiningAssignment,
   processMiningTurn,
   recallGarrison,
   resolveGarrisonBattle,
@@ -79,6 +82,8 @@ import {
   startRescue,
 } from '@/lib/mining/miningTurn';
 import { colonyNodeIdOf, hasOutpost } from '@/lib/mining/miningView';
+import { starOutputBonusOf, starUpkeepTargets, playerBodyHp } from '@/lib/colony/starBuildings';
+import { getPlanetGoodSellUnitPrice, getPlanetGoodSellRevenue } from '@/lib/turn/tradePrice';
 import { getPlanetGood, getPlanetGoodByNode } from '@/data/planetGoods';
 import { getGalaxyTurns } from '@/lib/galaxy/graph';
 import { getBlockedNodeIds } from '@/lib/galaxy/access';
@@ -439,6 +444,9 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       // 出征舰队必须是"可编辑"的（= 不在出征中）：与机库 UI 的 canEdit 同一判据（lib/battle/hangar.isFleetOnExpedition）。
       // 互斥规则两个方向都要挡（AGENTS 第九节）：这一条挡"出征中的舰队再出征"，TOGGLE_FLEET_DEFENDING 挡"出征中打标签"。
       if (isFleetOnExpedition(state, fleetId)) return state;
+      // 被开采占用（驻守矿点 / 占点在途 / 清剿在途）的舰队不能出征 —— 判据只有 mining 侧那一份
+      // （与 canStartExpedition / hangar.canEdit 同源；交接文档 G1 的互斥反方向）。
+      if (findMiningAssignment(state, fleetId)) return state;
       if (fleet.shipIds.length === 0) return state;             // 空舰队没有可出征的战舰
       return { ...state, expedition: { bossId, fleetId, turnsRemaining: turns } };
     }
@@ -456,7 +464,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       //   （见 TICK_MINING 的战斗接线），此时出征自动开战必须让位，否则会把那场战斗顶掉、
       //   并把 miningBattleId 留成孤儿。下一回合出征仍会自动开战（planBattleTurn 幂等）。
       if (state.battle) return state;
-      const created = createBattle({ seed: action.seed, bossId: action.bossId });
+      const created = createBattle({ seed: action.seed, bossId: action.bossId, bodyHp: playerBodyHp(BODY_HP, state.ships[0]?.colony) });
       const battle: BattleState = { ...created, player: { ...created.player, pool: action.fleet.slice() } };
       // 防守战（kind='defense'，目标恒为掠夺队 'raid'）开打即"阶段 B 已处理"：把待战倒计时收掉
       // （END_BATTLE 还会再收一次，两处幂等）。出征战不动 raid 字段。
@@ -489,7 +497,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       // 参战池 = raidDefensePool（合并池，与 §10.2 / END_BATTLE 的第二场同源）——reducer 不重写判定。
       const ready = readyRaidBattle(state);
       if (!ready) return state;
-      const created = createBattle({ seed: Date.now(), bossId: 'raid' });
+      const created = createBattle({ seed: Date.now(), bossId: 'raid', bodyHp: playerBodyHp(BODY_HP, state.ships[0]?.colony) });
       const battle: BattleState = { ...created, player: { ...created.player, pool: ready.fleet.slice() } };
       // 开战即离开待战窗口（免疫期在 END_BATTLE 收尾时给：打赢 / 打输 / 自动失败三条路都一样）
       return { ...state, battle, raid: { ...state.raid, arrivedTurns: 0, arrived: true } };
@@ -647,7 +655,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         if (raidWin && state.raid.raiders > 1) {
           const nextFleet = raidBattleFleet(base, raidPoolBefore);
           if (nextFleet.length > 0) {
-            const created = createBattle({ seed: Date.now(), bossId: 'raid' });
+            const created = createBattle({ seed: Date.now(), bossId: 'raid', bodyHp: playerBodyHp(BODY_HP, state.ships[0]?.colony) });
             const nextBattle: BattleState = {
               ...created,
               player: { ...created.player, pool: nextFleet },
@@ -829,7 +837,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       // 建场收在 `lib/battle/bountyBattle.createBountyBattle`：engine 的敌表是脚本生成的
       // （只有老巢 + 掠夺队），雇佣兵敌人（m05）不在里面，需要那一层按 id 补血量与卡池。
       // ⚠ 敌方 id 由 `bountyEnemyId` 给（头目档走具名占位常量），reducer 不写死任何敌人。
-      const battle = createBountyBattle(bountyEnemyId(def), fleet.shipIds, Date.now());
+      const battle = createBountyBattle(bountyEnemyId(def), fleet.shipIds, Date.now(), playerBodyHp(BODY_HP, state.ships[0]?.colony));
       // `bountyBattleId` 是**运行期字段**（不进存档）：只回答"这场仗算哪条委托"，
       // 有没有战斗一律读 `battle`（`battleBoard`）。
       return { ...state, battle, bountyBattleId: def.id };
@@ -893,16 +901,15 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       if (!ship) return state;
       const colonyNodeId = colonyNodeIdOf(state);
       if (!canStartDeploy(state.mining, action.nodeId, colonyNodeId).ok) return state;
-      // 舰队必须存在、且没在出征（在途/驻守的判定由 fleet 自身的占用状态兜底，M1-C 接入 UI 时再收紧）
-      const fleet = state.fleets.find((f) => f.id === action.fleetId);
-      if (!fleet) return state;
+      // 舰队可用性：**唯一真值 lib/mining/miningTurn.canUseFleetForMining**
+      //   （防守标签不能派 ✗ / 同一支舰队不能同时守两个矿点 ✗ / 出征中不能派 ✗）
+      if (!canUseFleetForMining(state, action.fleetId, action.nodeId).ok) return state;
       if ((ship.gold || 0) < MINING_CLAIM_GOLD) return state;
       // 在途回合数 = 真实跃迁距离（唯一真值 getGalaxyTurns，与跃迁/出征/贸易同源）；打不到就不让占
       const turns = colonyNodeId
         ? getGalaxyTurns(colonyNodeId, action.nodeId, getBlockedNodeIds(state.factionReputation))
         : null;
       if (!turns || turns <= 0) return state;
-      if (state.expedition && state.expedition.fleetId === action.fleetId) return state;
       const next = { ...ship, materials: { ...(ship.materials || {}) }, gold: ship.gold - MINING_CLAIM_GOLD };
       if (MINING_CLAIM_GOLD) pushGoldLog(next, state.turn, -MINING_CLAIM_GOLD, '派舰队占点（开采）');
       const def = getPlanetGoodByNode(action.nodeId);
@@ -930,6 +937,9 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       const site = state.mining.sites[action.nodeId];
       // 殖民地星球的矿点不能弃占（它不属于"占点"，见文档 §2.6）
       if (!site || site.source !== 'claimed') return state;
+      // H5：**在途期间不能弃占**（占点 / 重新部署舰队还在路上，与出征"在途不可取消"同口径）。
+      // UI 侧同一判据：miningView 在 deploying 状态不渲染「弃占」按钮。
+      if (site.state === 'deploying') return state;
       const def = getPlanetGoodByNode(action.nodeId);
       return {
         ...state,
@@ -947,7 +957,8 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     }
 
     case 'START_MINING_RESCUE': {
-      if (!state.fleets.some((f) => f.id === action.fleetId)) return state;
+      // 同一条舰队可用性守卫（允许该矿点自己的驻守舰队去清剿自己 —— 它本来就在那儿）
+      if (!canUseFleetForMining(state, action.fleetId, action.nodeId).ok) return state;
       if (!canStartRescue(state.mining, action.nodeId, state.turn).ok) return state;
       const def = getPlanetGoodByNode(action.nodeId);
       return {
@@ -974,7 +985,13 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       const have = state.mining.goods[action.goodId] ?? 0;
       const qty = Math.min(Math.floor(action.quantity), have);
       if (qty <= 0) return state;
-      const gain = def.basePrice * qty;
+      // 单价与总收益的唯一真值 = lib/turn/tradePrice（受声望与距离折价、不受特产 buff 影响；
+      // 与贸易面板 planetGoodTradeRows 同源 —— 显示与实收不会差 1）
+      const factionId = getCurrentFactionId(ship);
+      const reputation = factionId && state.factionReputation ? (state.factionReputation[factionId] ?? 0) : 0;
+      const sellMultiplier = factionId && state.factionSellMultipliers ? (state.factionSellMultipliers[factionId] ?? 1) : 1;
+      const unitPrice = getPlanetGoodSellUnitPrice(def.basePrice, reputation, sellMultiplier);
+      const gain = getPlanetGoodSellRevenue(unitPrice, qty);
       const next = { ...ship, materials: { ...(ship.materials || {}) }, gold: (ship.gold || 0) + gain };
       pushGoldLog(next, state.turn, gain, `出售星产（${def.name} ×${qty}）`);
       return {
@@ -990,12 +1007,27 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     case 'TICK_MINING': {
       // 每回合推进（useTurn 派发，位置在 TICK_BATTLE_STATE 之后）：
       //   · 产出 / 仓满 / 宽限递减 / 停产 / 占点抵达 / 清剿计时 —— 全部由 processMiningTurn 一处算
+      //   · 星产建筑每回合吃料（§15.3：**先扣星产 → 再算效果**），供料结果写回 BuildingInstance.starved
       //   · 战斗请求：**本回合最多接一场**（state.battle 非空时整轮不接，战斗完的下一回合会再判）
+      const colony = state.ships[0]?.colony;
       const r = processMiningTurn(state.mining, {
         turn: state.turn,
         colonyNodeId: colonyNodeIdOf(state),
         hasOutpost: hasOutpost(state),
+        // 荧光生物室（B42）生效时所有星产产出 +1
+        outputBonus: starOutputBonusOf(colony),
+        // 已建成且已入驻的星产建筑（停摆的也照吃：补上料当回合立即恢复）
+        starBuildings: starUpkeepTargets(colony),
         rng: Math.random,
+      });
+      // 把本回合的供料结果落到建筑实例上（唯一写入点；效果开关读 isStarBuildingActive）
+      const starvedDefIds = Object.keys(r.starBuildingFed);
+      const shipsAfterUpkeep = starvedDefIds.length === 0 ? state.ships : state.ships.map((s, i) => {
+        if (i !== 0 || !s.colony) return s;
+        const buildings = s.colony.buildings.map((b) =>
+          r.starBuildingFed[b.defId] === undefined ? b : { ...b, starved: !r.starBuildingFed[b.defId] },
+        );
+        return { ...s, colony: { ...s.colony, buildings } };
       });
       // 事件：产出噪音不写（改成每 5 回合一条汇总），只写会改变玩家决策的那几类
       const keep = r.events.filter((e) => e.kind !== 'produced');
@@ -1007,6 +1039,8 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
           : e.kind === 'raid_incoming' ? '矿区警报'
           : e.kind === 'halted' ? '矿点停产'
           : e.kind === 'capped' ? '星产仓满'
+          : e.kind === 'star_halted' ? '星产建筑停摆'
+          : e.kind === 'star_resumed' ? '星产建筑恢复'
           : '矿区',
         detail: e.text,
       }));
@@ -1021,6 +1055,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       }
       let next: GameState = {
         ...state,
+        ships: shipsAfterUpkeep,
         mining: r.mining,
         eventLog: [...logs, ...state.eventLog].slice(0, EVENT_LOG_LIMIT),
       };
@@ -1034,10 +1069,12 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         if (req) {
           const fleet = next.fleets.find((f) => f.id === req.fleetId);
           if (fleet && fleet.shipIds.length > 0) {
-            const created = createBattle({ seed: Date.now(), bossId: 'raid' });
+            const created = createBattle({ seed: Date.now(), bossId: 'raid', bodyHp: playerBodyHp(BODY_HP, state.ships[0]?.colony) });
+            // 采矿劫掠队 = 掠夺队的 60%（血量/卡池收窄）+ 显示名「采矿劫掠队」（唯一真值 lib/battle/miningRaid）
+            const raid = asMiningRaidBattle(created);
             next = {
               ...next,
-              battle: { ...created, player: { ...created.player, pool: fleet.shipIds.slice() } },
+              battle: { ...raid, player: { ...raid.player, pool: fleet.shipIds.slice() } },
               miningBattleId: req.nodeId,
               miningBattleKind: req.kind,
             };
@@ -1071,7 +1108,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       // ② 扣费走 lib/turn/resourceCost 那一套（clone 母舰 → payCost → pushGoldLog），
       //    **不在 reducer 里自己写扣资源**（AGENTS 第三节）。
       const next: Mothership = { ...ship, materials: { ...(ship.materials || {}) } };
-      const cost = flattenCost(buildCost(action.cardId));
+      const cost = flattenCost(buildCost(action.cardId, ship.colony));
       payCost(next, ship.colony, cost);
       // 金币流水里写**卡名**（内部 cardId 不许露给玩家；走统一查询口 getCardDef）
       if (cost.gold) {

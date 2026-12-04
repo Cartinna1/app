@@ -43,6 +43,7 @@ interface BattleScreenProps {
   seed: number;
   /** BOSS 面板要显示的**敌人名**（唯一真值 = lib/battle/raid.raidEnemyName，由 BattleTab 从
    *  `raidCardView.enemyName` 下发；空串 = 用数据里的静态 BOSS 名）。
+   *  矿区劫掠战改读运行期覆盖 `battle.enemyNameOverride`（→「采矿劫掠队」），仍由 BattleTab 下发。
    *  ⚠ 为什么由父组件下发而不是在这里推导：名字规则只许有一份（老巢打光后掠夺队叫「海盗残兵」），
    *    而 `lib/battle/view.ts` 的 bossView 是冻结区（语义不许改）→ 组件只做"显示哪个名字"的渲染。 */
   enemyName: string;

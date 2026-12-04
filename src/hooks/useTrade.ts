@@ -263,7 +263,7 @@ export function useTrade(
           const sellPrice = getSellPrice(factionId, prev.factionPrices, prev.factionSellMultipliers);
           const sellBuffMult = getBuffMultiplier(prev.sellBuffs?.[curFid]);
           // 收益加成（反垄断 1.1 / 套利凭证 1.05 / 贸易枢纽 1.15）唯一真值 lib/turn/tradePrice.ts
-          const totalRevenue = getSpecialtySellRevenue(quantity, sellPrice, sellBuffMult, s.relics.map((r) => r.id), s.installedModuleIds);
+          const totalRevenue = getSpecialtySellRevenue(quantity, sellPrice, sellBuffMult, s.relics.map((r) => r.id), s.installedModuleIds, s.colony);
           s.gold += totalRevenue;
           if (s.bankrupt && s.gold > 0) s.bankrupt = false;
           pushGoldLog(s, prev.turn, totalRevenue, `卖出「${faction.specialtyName}」x${quantity}`);

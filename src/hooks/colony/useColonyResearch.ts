@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import type { GameState } from '@/types/game';
 import { getTechById, REPEATABLE_TECHS, getRepeatableCost } from '@/data/colony/techs';
 import { getResearchTargetTurns } from '@/lib/colony/colonyTurn';
+import { firstMissingGoods, payGoods } from '@/lib/mining/miningTurn';
 
 /** 殖民地科技研究（从 useColony 拆出） */
 export function useColonyResearch(
@@ -28,10 +29,18 @@ export function useColonyResearch(
         const turns = getResearchTargetTurns(techId, s.colony.planetType);
         const name = tech ? tech.name : rpt!.name;
         if (s.colony.techState.researchPoints < cost) { result = { success: false, message: `科研点数不足（需要${cost}）` }; return prev; }
+        // 星产消耗（星产科技 T37~T46 才有；老科技 costGoods 缺省 = 不吃星产）
+        // 唯一真值 = lib/mining/miningTurn.firstMissingGoods / payGoods；数量读 prev.mining.goods。
+        // ⚠ 先校验再扣，且返回时必须把 mining 一起写回（漏写会白扣）。
+        const missingGoods = firstMissingGoods(prev.mining.goods, tech?.costGoods);
+        if (missingGoods) { result = { success: false, message: missingGoods }; return prev; }
         s.colony = { ...s.colony, techState: { ...s.colony.techState, researchPoints: s.colony.techState.researchPoints - cost, currentResearch: techId, currentProgress: 0 } };
+        const mining = tech?.costGoods
+          ? { ...prev.mining, goods: payGoods(prev.mining.goods, tech.costGoods) }
+          : prev.mining;
         result = { success: true, message: `开始研究「${name}」（需要${turns}回合）` };
         ships[0] = s;
-        return { ...prev, ships };
+        return { ...prev, ships, mining };
       },
     });
     return result;

@@ -213,8 +213,10 @@ function BattleTabBase({
         seed={0}
         // BOSS 面板要显示的名字：掠夺战用**同一份**名字规则（raidCardView.enemyName
         // = lib/battle/raid.raidEnemyName，老巢打光后是「海盗残兵」）；出征战给空串
-        // → BossPanel 回落到数据里的静态老巢名（b1~b5）。UI 不自己拼名字。
-        enemyName={board.bossId === 'raid' ? raidCard.enemyName : ''}
+        // → BossPanel 回落到数据里的静态老巢名（b1~b5）。
+        // 矿区劫掠战（同为 bossId 'raid'）走**运行期覆盖** `battle.enemyNameOverride`
+        // （唯一写入点 lib/battle/miningRaid.asMiningRaidBattle → 「采矿劫掠队」），UI 只渲染。
+        enemyName={board.enemyNameOverride || (board.bossId === 'raid' ? raidCard.enemyName : '')}
         // ⚠ 战斗结算画面上**不再有**"掠夺战利品 / 被抢了什么"那一条（用户 2026-08 最终口径：
         // 显示出口 = 事件记录）。原先下发的 `campaignText` / `settlement` 两个 prop 已一并删除。
         // 战果旁注（"还有 1 支掠夺队" / "这场没顶住…"）：来自 raidCardView，只做渲染。

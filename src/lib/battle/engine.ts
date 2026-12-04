@@ -281,7 +281,7 @@ export function createBattle(opts?: CreateBattleOptions): BattleState {
     log: [],
     pending: null,   // 待玩家选择的交互（如「记忆掠夺者」选复制目标）
     stat: { player: { heal: 0, dmg: 0, healEvents: 0 }, boss: { heal: 0, dmg: 0, healEvents: 0 } },
-    player: makeSide('player', fleet, BODY_HP, playerFirst ? BATTLE_TUNING.firstCap : BATTLE_TUNING.secondCap, false),
+    player: makeSide('player', fleet, o.bodyHp == null ? BODY_HP : o.bodyHp, playerFirst ? BATTLE_TUNING.firstCap : BATTLE_TUNING.secondCap, false),
     boss: makeSide('boss', enemyPool, BOSSES[bossId].hp, playerFirst ? BATTLE_TUNING.secondCap : BATTLE_TUNING.firstCap, true, bossId),
   };
   // 掷骰先后手

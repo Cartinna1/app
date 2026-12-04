@@ -5,10 +5,17 @@
 // 修改产出规则时只需改这里，UI 与结算不会再分叉。
 
 import type { BuildingDef, Colony } from '@/types/colony';
-import { getBuildingDef, BUILDING_QUANTUM_LAB, BUILDING_SOLAR_ARRAY } from '@/data/colony/buildings';
+import {
+  getBuildingDef,
+  BUILDING_QUANTUM_LAB,
+  BUILDING_SOLAR_ARRAY,
+  BUILDING_FIBER_FARM,
+  BUILDING_MYCELIUM,
+} from '@/data/colony/buildings';
 import { getLeaderDef, getUltimateBonus } from '@/data/colony/leaders';
 import { getPlanetById } from '@/data/colony/planets';
 import { getEffectiveMaxPop } from './costs';
+import { isStarBuildingActive, STAR_FOOD_PCT, STAR_POWER_USE_PCT } from './starBuildings';
 import { RELIC_ALLOY_MANUAL, RELIC_UNFINISHED_MIRROR, RELIC_DEEP_DRILL, RELIC_BLANK_IDOL } from '@/data/relics';
 import { getPermaBonusValue } from '@/data/galaxy/permaBonuses';
 
@@ -49,7 +56,7 @@ export interface PowerBuildingEntry {
 /** 产出的加成作用点（**唯一真值**：值的求和、明细字段的落盘、UI 的显示名都以它为准）。
  *  各分支声明 `Record<EcoSourceField, number>` —— 键必须写全，**新增作用点时漏写 = 编译错误**，
  *  从根上杜绝"值里算了、明细里查不到"（农业遗产/循环理论就这么隐形过一轮）。 */
-export type EcoSourceField = 'planetPct' | 'leaderPct' | 'allPct' | 'repeatPct' | 'b26Pct' | 'permPct' | 'relicPct';
+export type EcoSourceField = 'planetPct' | 'leaderPct' | 'allPct' | 'repeatPct' | 'b26Pct' | 'permPct' | 'starPct' | 'relicPct';
 
 /** 加成字段 → 显示名（顺序即显示顺序） */
 export const ECO_SOURCE_FIELDS: Array<{ field: EcoSourceField; label: string }> = [
@@ -59,6 +66,7 @@ export const ECO_SOURCE_FIELDS: Array<{ field: EcoSourceField; label: string }> 
   { field: 'repeatPct', label: '循环' },
   { field: 'b26Pct', label: '量子实验室' },
   { field: 'permPct', label: '永久加成' },
+  { field: 'starPct', label: '星产建筑' },
   { field: 'relicPct', label: '遗物' },
 ];
 
@@ -80,6 +88,7 @@ export function getBuildingSourceBreakdown(entry: {
   repeatPct?: number;
   b26Pct?: number;
   permPct?: number;
+  starPct?: number;
   relicPct?: number;
   relicBonus?: number;
 }): EcoSourceLine[] {
@@ -95,6 +104,35 @@ export function getBuildingSourceBreakdown(entry: {
   return out;
 }
 
+/** 发电明细「同类折叠」一行（供 UI 展示）。
+ *  口径与 ColonyPanel 的产出合并**一致**：同类型实例的加成组合必然相同
+ *  （星球/领袖全员/永久加成/遗物都按「类型 + 殖民地」取），**只有基础值可能不同**（入驻人口不同）
+ *  → `base`/`value` 求和、加成取首个实例（`sample`）、`count` 记座数。
+ *  不折叠的话，建 11 座太阳能阵列就撑出 11 行几乎一样的文本（2026-12 玩家反馈"同类产出能不能折叠"）。
+ *  ⚠ 合并键**含全部加成字段**：将来若同类型实例的加成真的不同，会自动拆成两行，不会算错。 */
+export interface MergedPowerEntry {
+  defId: string;
+  /** 座数 */
+  count: number;
+  /** 基础合计（加成前） */
+  base: number;
+  /** 发电合计（逐座 floor 后求和） */
+  value: number;
+  /** 组内首个实例：只用于取"加成组合"给 getBuildingSourceBreakdown 拆解（同组加成必然相同） */
+  sample: PowerBuildingEntry;
+}
+
+export function mergePowerEntries(list: PowerBuildingEntry[]): MergedPowerEntry[] {
+  const out = new Map<string, MergedPowerEntry>();
+  for (const e of list) {
+    const key = [e.defId, e.leaderPct, e.planetPct, e.allPct, e.permPct || 0, e.relicPct || 0].join('|');
+    const hit = out.get(key);
+    if (hit) { hit.count += 1; hit.base += e.base; hit.value += e.value; continue; }
+    out.set(key, { defId: e.defId, count: 1, base: e.base, value: e.value, sample: e });
+  }
+  return [...out.values()];
+}
+
 /** 电能结算结果 */
 export interface ColonyPowerInfo {  /** 总发电（逐建筑 floor，含 领袖电力加成/星球/领袖全员加成） */
   gen: number;
@@ -104,6 +142,9 @@ export interface ColonyPowerInfo {  /** 总发电（逐建筑 floor，含 领袖
   net: number;
   /** 负载平衡折扣率（0 / 0.10 / 0.15 / 0.25） */
   l21Pct: number;
+  /** 星产建筑「菌丝保温层」（B43）的耗电折扣率（0 / 0.2，生效时）。
+   *  ⚠ **单独一项**，不许并进 `l21Pct`（ColonyPanel 把 l21Pct 显示成「L21 -X%」，并进去会标错来源）。 */
+  starUsePct: number;
   planetGenMult: number;
   planetUseMult: number;
   /** 发电建筑明细（加成来源分解） */
@@ -131,6 +172,9 @@ export interface BuildingEconomyEntry {
    *  ⚠ 与 PowerBuildingEntry 的同名字段口径一致（都是小数）；行数已与 `ECO_SOURCE_FIELDS` 对齐，
    *  出现在 value 公式里的加成必须落成这里的字段，否则明细查不到（农业遗产/循环理论曾因此隐形）。 */
   permPct: number;
+  /** 星产建筑加成（小数，如 0.3 表示 +30%：纤维农场 B37 → 食物）。
+   *  与其它加成一样**从 sources 落盘**，出现在 value 公式里就一定有这个字段。 */
+  starPct: number;
   /** 最终产出（gold 在估算模式下取区间中值） */
   value: number;
   /** outputType === 'material' 时的原料 ID */
@@ -288,12 +332,16 @@ export function computeColonyPower(
     if (colony.expeditionUnlocks?.includes(l.id)) l21Pct += getUltimateBonus(ld, 'powerUse') / 100;
   }
   l21Pct = Math.min(1, l21Pct);
-  const effectiveUse = l21Pct > 0 ? Math.ceil(totalUse * (1 - l21Pct)) : totalUse;
+  // 星产建筑「菌丝保温层」（B43）：耗电 −20%（生效 = 建成 + 入驻 + 本回合供料到位）。
+  // 与负载平衡**相乘**并只 ceil 一次（与改造前只算 l21 时的取整口径逐位一致：starUsePct=0 时结果不变）。
+  const starUsePct = isStarBuildingActive(colony, BUILDING_MYCELIUM) ? STAR_POWER_USE_PCT : 0;
+  const useFactor = (1 - l21Pct) * (1 - starUsePct);
+  const effectiveUse = useFactor !== 1 ? Math.ceil(totalUse * useFactor) : totalUse;
   // 星球电能消耗修正
   const planetUseMult = planet?.buffs.powerUseMult || 1;
   const use = Math.ceil(effectiveUse * planetUseMult);
 
-  return { gen, use, net: gen - use, l21Pct, planetGenMult: powerGenPlanetMult, planetUseMult, buildings: powerBuildings };
+  return { gen, use, net: gen - use, l21Pct, starUsePct, planetGenMult: powerGenPlanetMult, planetUseMult, buildings: powerBuildings };
 }
 
 /** 人口食物消耗（含星球与领袖修正，最低每人 1） */
@@ -322,6 +370,10 @@ export function computeColonyEconomy(colony: Colony, opts: ColonyEconomyOptions)
   const permResearchPct = getPermaBonusValue(opts.permaBonuses, 'researchPct') / 100;
   const planet = colony.planetType ? getPlanetById(colony.planetType) : undefined;
   const buffs = planet?.buffs;
+
+  // 星产建筑效果（生效 = 已建成 + 已入驻 + **本回合供料到位**；唯一判据 = lib/colony/starBuildings）
+  // 纤维农场（B37）：食物产出 +30%（加算进产出 % 总和，与其它加成同一口径）
+  const starFoodPct = isStarBuildingActive(colony, BUILDING_FIBER_FARM) ? STAR_FOOD_PCT : 0;
 
   // ===== 领袖加成映射 (buildingId → bonus%) =====
   const leaderBonusMap: Record<string, number> = {};
@@ -413,7 +465,7 @@ export function computeColonyEconomy(colony: Colony, opts: ColonyEconomyOptions)
     // ⚠ 插入顺序 = 历史公式的相加顺序（0 不影响浮点结果），保证结算数值与改造前逐位一致。
     const entry: BuildingEconomyEntry = {
       uid: inst.uid, defId: inst.defId, outputType: def.outputType,
-      effPop, base: 0, planetPct: 0, leaderPct: 0, repeatPct: 0, b26Pct: 0, permPct: 0, relicPct: 0, value: 0,
+      effPop, base: 0, planetPct: 0, leaderPct: 0, repeatPct: 0, b26Pct: 0, permPct: 0, starPct: 0, relicPct: 0, value: 0,
     };
     /** 由 sources 求和（顺序即对象插入顺序）+ 落到 entry 字段，值公式一律用它 */
     const applySources = (base: number, sources: Record<EcoSourceField, number>): number => {
@@ -430,7 +482,7 @@ export function computeColonyEconomy(colony: Colony, opts: ColonyEconomyOptions)
         : Math.floor((min + max) / 2);
       const tm = buffs?.tradeMult ? (buffs.tradeMult - 1) : 0;
       // 历史公式顺序：leaderPct + repeatPct + tm + relicPct
-      entry.value = applySources(roll, { leaderPct, repeatPct, planetPct: tm, relicPct, allPct: 0, b26Pct: 0, permPct: 0 });
+      entry.value = applySources(roll, { leaderPct, repeatPct, planetPct: tm, starPct: 0, relicPct, allPct: 0, b26Pct: 0, permPct: 0 });
       result.gold += entry.value;
     } else if (def.outputType === 'material' && def.outputMaterialId) {
       const base = (def.popFactor || 0) * effPop;
@@ -438,7 +490,7 @@ export function computeColonyEconomy(colony: Colony, opts: ColonyEconomyOptions)
       const pm = matMult ? (matMult - 1) : 0;
       entry.materialId = def.outputMaterialId;
       // 历史公式顺序：pm + leaderPct + repeatPct + relicPct
-      entry.value = applySources(base, { planetPct: pm, leaderPct, repeatPct, relicPct, allPct: 0, b26Pct: 0, permPct: 0 });
+      entry.value = applySources(base, { planetPct: pm, leaderPct, repeatPct, starPct: 0, relicPct, allPct: 0, b26Pct: 0, permPct: 0 });
       // 考古遗物「深层钻头」：每座在产原料建筑 +1（口径同合金精炼手册）
       if (hasDeepDrill) { entry.value += 1; entry.relicBonus = 1; }
       result.materials[def.outputMaterialId] = (result.materials[def.outputMaterialId] || 0) + entry.value;
@@ -446,7 +498,7 @@ export function computeColonyEconomy(colony: Colony, opts: ColonyEconomyOptions)
       const base = (def.popFactor || 0) * effPop;
       const pm = buffs?.researchMult ? (buffs.researchMult - 1) : 0;
       // 历史公式顺序：pm + leaderPct + b26Bonus + repeatPct + permResearchPct + relicPct
-      entry.value = applySources(base, { planetPct: pm, leaderPct, b26Pct: b26Bonus, repeatPct, permPct: permResearchPct, relicPct, allPct: 0 });
+      entry.value = applySources(base, { planetPct: pm, leaderPct, b26Pct: b26Bonus, repeatPct, permPct: permResearchPct, starPct: 0, relicPct, allPct: 0 });
       result.research += entry.value;
     } else {
       // food / alloy / stardust：baseOutput + popFactor × 人口
@@ -456,8 +508,14 @@ export function computeColonyEconomy(colony: Colony, opts: ColonyEconomyOptions)
         : buffs?.stardustMult;
       const pm = mult ? (mult - 1) : 0;
       const permPct = def.outputType === 'food' ? permFoodPct : 0;
-      // 历史公式顺序：pm + leaderPct + repeatPct + permPct + relicPct
-      entry.value = applySources(base, { planetPct: pm, leaderPct, repeatPct, permPct, relicPct, allPct: 0, b26Pct: 0 });
+      // 历史公式顺序：pm + leaderPct + repeatPct + permPct + relicPct（starPct 追加在末尾，
+      // 保持原有四项的相对相加顺序不变 —— 改顺序可能让 Math.ceil 在边界差 1）
+      // starPct 只在食物分支非 0：纤维农场 B37 的 +30%
+      entry.value = applySources(base, {
+        planetPct: pm, leaderPct, repeatPct, permPct, relicPct,
+        starPct: def.outputType === 'food' ? starFoodPct : 0,
+        allPct: 0, b26Pct: 0,
+      });
       // 合金精炼手册 r_008：每座在产合金建筑 +1 合金（结算与显示共用；relicBonus 供 UI 标注来源）
       if (def.outputType === 'alloy' && hasAlloyManual) { entry.value += 1; entry.relicBonus = 1; }
       if (def.outputType === 'food') result.food += entry.value;

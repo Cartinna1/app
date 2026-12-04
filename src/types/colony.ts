@@ -1,3 +1,5 @@
+import type { PlanetGoodId } from './mining';
+
 // ==================== 星球类型 ====================
 
 export type PlanetTypeId =
@@ -73,6 +75,9 @@ export interface BuildingDef {
   costGold: number;
   costAlloy?: number;          // 合金成本
   costMaterials?: Record<string, number>;  // 原料成本
+  /** 建造时一次性消耗的**星产**（星产专属建筑 B35~B44；缺省 = 不消耗）。
+   *  数量唯一真值 = `state.mining.goods`；校验/扣减走 `lib/mining/miningTurn.firstMissingGoods / payGoods`。 */
+  costGoods?: PlanetGoodCost;
   buildTurns: number;
   maxCount?: number;         // 建造数量上限（undefined=无限制）
   minPop: number;            // 最少入驻人口（居住类=0）
@@ -102,6 +107,10 @@ export interface BuildingInstance {
   assignedPop: number;       // 当前入驻人口
   buildProgress: number;     // 已完成的建造回合（达到 buildTurns 即完成）
   active: boolean;           // 是否已建造完成并激活
+  /** 星产专属建筑（B35~B44）专用：**本回合星产供料是否不足**（true = 停摆，效果失效）。
+   *  唯一写入点 = `hooks/gameReducer.ts` 的 `TICK_MINING`（读 `processMiningTurn` 的 `starBuildingFed`），
+   *  唯一读取点 = `lib/colony/starBuildings.isStarBuildingActive`。老存档没有这个字段 = false（不停摆）。 */
+  starved?: boolean;
 }
 
 // ==================== 人口 ====================
@@ -114,6 +123,10 @@ export interface Population {
 
 // ==================== 科技 ====================
 
+/** 星产消耗（科技研发 / 建筑造价共用）：`{ frost_crystal: 15 }`。
+ *  星产数量唯一真值 = `state.mining.goods`（不进 `materials`，见 docs/04 §12.2 D7）。 */
+export type PlanetGoodCost = Partial<Record<PlanetGoodId, number>>;
+
 export interface ResearchTech {
   id: string;
   name: string;
@@ -125,6 +138,8 @@ export interface ResearchTech {
   minResearchedCount?: number;
   unlocksBuilding?: string;
   leaderCapBonus?: number;
+  /** 星产科技（T37~T46）的**额外**星产消耗；老科技不带此字段（缺省 = 不吃星产） */
+  costGoods?: PlanetGoodCost;
 }
 
 export interface TechState {

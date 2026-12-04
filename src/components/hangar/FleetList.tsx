@@ -110,6 +110,11 @@ function FleetListBase({
                     出征中
                   </span>
                 ) : null}
+                {f.onMining ? (
+                  <span className="rounded border border-amber-500/70 bg-amber-900/40 px-1 text-[10px] font-bold text-amber-300">
+                    开采中
+                  </span>
+                ) : null}
                 {f.capacityLeft === 0 ? (
                   <span className="rounded border border-[#3a4767] px-1 text-[10px] text-slate-400">已编满</span>
                 ) : null}
@@ -179,6 +184,10 @@ function FleetListBase({
             {f.onExpedition ? (
               <p className="mt-1.5 text-[11px] leading-relaxed text-cyan-300">
                 {renReason}。等它抵达开战后（或去战斗页签取消出征）再操作。
+              </p>
+            ) : f.canEditReason ? (
+              <p className="mt-1.5 text-[11px] leading-relaxed text-amber-300">
+                {f.canEditReason}。
               </p>
             ) : f.capacityLeft === 0 ? (
               <p className="mt-1.5 text-[11px] leading-relaxed text-amber-400">

@@ -10,6 +10,22 @@ export const BUILDING_DOCK_1 = 'B32';       // 一级船坞（白）
 export const BUILDING_DOCK_2 = 'B33';       // 二级船坞（蓝）
 export const BUILDING_DOCK_3 = 'B34';       // 三级船坞（紫、橙）
 
+// ===== 星产专属建筑 B35~B44（M2）=====
+// ⚠ 「哪种星产对应哪座建筑」的唯一真值 = `data/planetGoods.PLANET_GOODS[].buildingId`；
+//   本块只导出**逻辑层按建筑判断效果时要用的 id 常量**，不要另立一张"星产 ↔ 建筑"映射表。
+// ⚠ 效果生效的判据只有一个：`lib/colony/starBuildings.isStarBuildingActive`
+//   （已建成 + 已入驻 + **本回合星产供料到位**），各处效果开关都读它，不许自己再看 `assignedPop`/`starved`。
+export const BUILDING_FROST_ARRAY = 'B35';   // 寒晶跃迁阵列：所有跃迁 −1 回合（下限 1）
+export const BUILDING_TIDE_TRADE = 'B36';    // 潮汐贸易站：特产卖出 +10%
+export const BUILDING_FIBER_FARM = 'B37';    // 纤维农场：食物产出 +30%
+export const BUILDING_SAND_REFINERY = 'B38'; // 棱砂精炼厂：船坞同时建造 +1（2 → 3）
+export const BUILDING_SALT_REFINERY = 'B39'; // 盐化精炼厂：建筑与造船成本 −10%
+export const BUILDING_NURSERY = 'B40';       // 育幼温室：殖民地建筑工期 −1 回合（最低 1）
+export const BUILDING_MAGNET_ARMOR = 'B41';  // 磁轨装甲：玩家本体血量 +5（25 → 30）
+export const BUILDING_LUMEN_LAB = 'B42';     // 荧光生物室：所有星产产出 +1 / 回合
+export const BUILDING_MYCELIUM = 'B43';      // 菌丝保温层：殖民地电力消耗 −20%
+export const BUILDING_OUTPOST = 'B44';       // 前哨指挥所：所有星产库存上限 +20
+
 /** 船坞等级 → 可产稀有度文案。⚠ 这里**故意不 import lib/battle/shipyard**：
  *  shipyard.ts 需要 getBuildingDef（船坞等级从建筑列表读），若此处反向 import 就成环。
  *  口径的唯一真值是 shipyard.RARITY_DOCK_LEVEL（1=白 / 2=蓝 / 3=紫与橙），改它要同步改这一行。 */
@@ -74,6 +90,24 @@ export const FULL_BUILDINGS: BuildingDef[] = [
   { id: BUILDING_DOCK_1, name: '一级船坞', description: '最简的轨道装配台，桁架吊臂沿龙骨移动，把标准舰体一节节焊接成型。能造出白卡战舰。', category: 'shipyard', costGold: 8000, costAlloy: 100, buildTurns: 2, maxCount: 1, minPop: 2, maxPop: 2, powerConsumption: 6 },
   { id: BUILDING_DOCK_2, name: '二级船坞', description: '封闭式装配车间，恒温无尘，晶格焊接机在舰体上织出精良的装甲层。能造出蓝卡战舰。', category: 'shipyard', costGold: 20000, costAlloy: 200, costMaterials: { silicon: 50 }, buildTurns: 3, maxCount: 1, minPop: 3, maxPop: 3, powerConsumption: 10 },
   { id: BUILDING_DOCK_3, name: '三级船坞', description: '环绕行星的巨型船台，暗物质约束环与量子晶格炉同时点火，只为打造一支舰队的旗舰。能造出紫卡与橙卡战舰。', category: 'shipyard', costGold: 60000, costAlloy: 300, costMaterials: { dark_matter: 10, quantum: 10 }, buildTurns: 4, maxCount: 1, minPop: 4, maxPop: 4, powerConsumption: 18 },
+
+  // ===== 星产专属建筑（M2；B35~B44，每座对应一种星产）=====
+  // 口径：docs/04 §15.2 / §16.5；docs/05 M2-1。
+  //  · `category: 'functional'`（现有「功能」分组，不新增分组）；
+  //  · `maxCount: 1`（专项设施，不量产）；`minPop = maxPop`（固定岗位，入驻才生效）；
+  //  · **每回合吃自己那种星产**（消耗量唯一算法 = `lib/colony/starBuildings.starBuildingUpkeepOf`，
+  //    即产出区间的下位中位数，不在这里写死，避免两处真值）；
+  //  · 星产不足 → 本回合停摆（不拆不降级），效果开关统一读 `isStarBuildingActive`。
+  { id: BUILDING_FROST_ARRAY, name: '寒晶跃迁阵列', description: '以寒晶的超导相变撑起一圈跃迁校准环，把每一次跃迁的头尾各缩短一段。', category: 'functional', costGold: 50000, costAlloy: 300, costGoods: { frost_crystal: 12 }, buildTurns: 4, maxCount: 1, minPop: 2, maxPop: 2, requiresTech: 'T37', powerConsumption: 8 },
+  { id: BUILDING_TIDE_TRADE, name: '潮汐贸易站', description: '把潮髓的缓流做成谈判桌上的节拍器，客商在这里总会多让一分利。', category: 'functional', costGold: 40000, costAlloy: 200, costGoods: { tide_marrow: 12 }, buildTurns: 3, maxCount: 1, minPop: 3, maxPop: 3, requiresTech: 'T38', powerConsumption: 6 },
+  { id: BUILDING_FIBER_FARM, name: '纤维农场', description: '芽胞丝在无土槽架上层层铺开，把贫瘠星球的第一口粮食织出来。', category: 'functional', costGold: 40000, costAlloy: 200, costGoods: { spore_fiber: 12 }, buildTurns: 3, maxCount: 1, minPop: 2, maxPop: 2, requiresTech: 'T39', powerConsumption: 6 },
+  { id: BUILDING_SAND_REFINERY, name: '棱砂精炼厂', description: '把棱砂压成高纯基板，船台的龙门吊从此可以同时伺候三条龙骨。', category: 'functional', costGold: 45000, costAlloy: 250, costGoods: { sand_crystal: 12 }, buildTurns: 4, maxCount: 1, minPop: 2, maxPop: 2, requiresTech: 'T40', powerConsumption: 10 },
+  { id: BUILDING_SALT_REFINERY, name: '盐化精炼厂', description: '盐核在高压釜里析出工业级催化盐，让每一份建材都省下一成料。', category: 'functional', costGold: 50000, costAlloy: 250, costGoods: { salt_core: 12 }, buildTurns: 4, maxCount: 1, minPop: 2, maxPop: 2, requiresTech: 'T41', powerConsumption: 8 },
+  { id: BUILDING_NURSERY, name: '育幼温室', description: '生机素喂养的育苗舱昼夜不熄灯，工程队进场时总能少等一季。', category: 'functional', costGold: 45000, costAlloy: 200, costGoods: { vita_essence: 12 }, buildTurns: 4, maxCount: 1, minPop: 3, maxPop: 3, requiresTech: 'T42', powerConsumption: 6 },
+  { id: BUILDING_MAGNET_ARMOR, name: '磁轨装甲', description: '磁重岩碾成纳米叠层，一块块贴到母舰的本体舱壁上，硬得像一段山脊。', category: 'functional', costGold: 55000, costAlloy: 350, costGoods: { magnet_stone: 15 }, buildTurns: 4, maxCount: 1, minPop: 3, maxPop: 3, requiresTech: 'T43', powerConsumption: 12 },
+  { id: BUILDING_LUMEN_LAB, name: '荧光生物室', description: '荧光藻在暗室里连成一条发光的带子，把矿脉里剩余的那点东西也照出来。', category: 'functional', costGold: 50000, costAlloy: 250, costGoods: { lumen_algae: 12 }, buildTurns: 3, maxCount: 1, minPop: 2, maxPop: 2, requiresTech: 'T44', powerConsumption: 8 },
+  { id: BUILDING_MYCELIUM, name: '菌丝保温层', description: '冻菌毯在厂房外壁铺成活着的一层被，热量跑不出去，电表也慢下来。', category: 'functional', costGold: 40000, costAlloy: 200, costGoods: { tundra_mat: 10 }, buildTurns: 3, maxCount: 1, minPop: 1, maxPop: 1, requiresTech: 'T45', powerConsumption: 4 },
+  { id: BUILDING_OUTPOST, name: '前哨指挥所', description: '以遗构核为心脏的前沿指挥中枢，替整颗星球的矿脉重新划线。', category: 'functional', costGold: 60000, costAlloy: 400, costGoods: { ruin_core: 8 }, buildTurns: 5, maxCount: 1, minPop: 4, maxPop: 4, requiresTech: 'T46', powerConsumption: 12 },
 ];
 
 /** 根据ID获取建筑定义 */
@@ -85,6 +119,21 @@ export function getBuildingDef(id: string): BuildingDef | undefined {
 export function getBuildableBuildings(researchedIds: string[]): BuildingDef[] {
   return FULL_BUILDINGS.filter((b) => !b.requiresTech || researchedIds.includes(b.requiresTech));
 }
+
+/** 星产专属建筑（B35~B44）的效果文案（`getBuildingEffect` 的唯一来源）。
+ *  ⚠ 停摆（星产不足）不改变这句话 —— 停摆状态由建筑卡片另行标注（cell 的 starved 位）。 */
+const STAR_BUILDING_EFFECTS: Record<string, string> = {
+  [BUILDING_FROST_ARRAY]: '所有跃迁 −1 回合（下限 1）',
+  [BUILDING_TIDE_TRADE]: '特产卖出 +10%',
+  [BUILDING_FIBER_FARM]: '食物产出 +30%',
+  [BUILDING_SAND_REFINERY]: '船坞同时生产 +1（2 → 3）',
+  [BUILDING_SALT_REFINERY]: '建筑与造船成本 −10%',
+  [BUILDING_NURSERY]: '殖民地建筑工期 −1 回合（最低 1）',
+  [BUILDING_MAGNET_ARMOR]: '玩家本体血量 +5（25 → 30）',
+  [BUILDING_LUMEN_LAB]: '所有星产产出 +1/回合',
+  [BUILDING_MYCELIUM]: '殖民地电力消耗 −20%',
+  [BUILDING_OUTPOST]: '所有星产库存上限 +20',
+};
 
 /** 获取建筑产出效果描述（**唯一真值**：科技解锁提示与殖民地建筑卡片共用，勿再另写一份）。
  *  数值一律读 BuildingDef（popCapBonus / cloneInterval / 产出公式），不要在本函数里写死数字。 */
@@ -99,6 +148,9 @@ export function getBuildingEffect(bd: BuildingDef): string {
   if (bd.id === BUILDING_QUANTUM_LAB) return '使所有研究实验室产出 +50%（领袖的量子实验室加成可再提高）';
   if (bd.id === 'B27') return '解锁领袖招募功能';
   if (bd.id === 'B28') return `每${bd.cloneInterval ?? 2}回合免费+1人口（需1人入驻）`;
+  // 星产建筑（M2）：效果文案的唯一真值（数值口径见 docs/04 §16.5；停摆在建筑卡片另标）
+  const starEffect = STAR_BUILDING_EFFECTS[bd.id];
+  if (starEffect) return starEffect;
   // 船坞：可产稀有度读本文件的 dockRarityText（口径与 lib/battle/shipyard.RARITY_DOCK_LEVEL 一致）
   if (bd.category === 'shipyard') {
     const lv = bd.id === BUILDING_DOCK_3 ? 3 : bd.id === BUILDING_DOCK_2 ? 2 : 1;

@@ -60,8 +60,9 @@ function FleetEditorBase({ fleet, rows, onAdd, onRemove }: FleetEditorProps) {
 
       {!fleet.canEdit ? (
         <p className="mt-2 rounded-lg border border-cyan-800/60 bg-cyan-900/20 px-2 py-2 text-[11.5px] leading-relaxed text-cyan-200">
-          这支队正在出征途中 —— 抵达开战前不能编成（也不能改名、打防守标签、删除）。
-          要去战斗页签取消这次出征，或者等它抵达自动开战。
+          {fleet.onExpedition
+            ? '这支队正在出征途中 —— 抵达开战前不能编成（也不能改名、打防守标签、删除）。要去战斗页签取消这次出征，或者等它抵达自动开战。'
+            : fleet.canEditReason}
         </p>
       ) : rows.length === 0 ? (
         <p className="mt-2 text-[11.5px] leading-relaxed text-amber-400">
