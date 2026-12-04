@@ -137,6 +137,7 @@ function HangarAssignBar({
 function HangarTabBase({
   state,
   // ⚠ 曾解构 leets 但组件内一律走 leetList（由 state 派生），该 prop 从未被读 →
+  //    （M1-C 起：矿点区块要【原始舰队】才能读 shipIds，那里直接读 state.fleets，仍不解构本 prop）
   cardLibrary,
   onCreateFleet,
   onDeleteFleet,
@@ -399,7 +400,7 @@ function HangarTabBase({
           <MiningSection
             view={miningView}
             tradeRows={goodRows}
-            fleets={fleets}
+            fleets={state.fleets}
             expeditionFleetId={state.expedition ? state.expedition.fleetId : null}
             onClaim={onClaimMining}
             onRedeploy={onRedeployMining}
