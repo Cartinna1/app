@@ -49,6 +49,7 @@
 
 | 坑 | 根因 | 防线 |
 |---|---|---|
+| **构建报 3 个类型错（2026-12 星产 M2，用户跑 `npm run build` 抓到的）** | ① `Object.entries(tech.costGoods)`：`tech` 是 `any`（研究选项混了循环科技），TS 把 `Object.entries` 的 `T` 推成 **`unknown`**（不是 `any`）→ `need \|\| 0` 的类型是 `{} \| number` → `have >= actualNeed` 报 **TS2365**、`{actualNeed}` 报 **TS2322**；② `computeColonyPower` 里还有一个 `sources: Record<EcoSourceField, number>` 字面量（发电），新增 `starPct` 时只补了产出侧的 4 个、漏了它 → **TS2741**（`Record` 强制全键，这正是该类型的设计意图） | ① `Object.entries(x as Record<string, number>)` 显式标注，或干脆把该 map 的入参从 `any` 换成具体类型；**判据：对 `any` 调泛型可推导 API（`Object.entries` / `Object.keys` 链式取值）时，先假设 T 会被推成 `unknown`**；② 新增 `EcoSourceField` 字段时 grep `Record<EcoSourceField, number>` **全部 5 处**（4 个产出分支 + 1 个发电分支），别只改产出；③ 教训：**grep 类自检 + 运行时脚本都抓不到类型错**，`tsc` 才是唯一出口——本轮 3 个错全是构建抓的，check 脚本全绿 |
 | 极地星球科研回合数"说 3 回合、实际 2 回合" | 动作层提示与面板进度分母读 `tech.researchTurns` 原值，而结算与预告走 `getResearchTargetTurns`（极地 −1） | 全部改读 `colonyTurn.getResearchTargetTurns`（`useColonyResearch` + `ColonyPanel` 三处）。**先问结算那边算的是哪个函数** |
 | 停电预告撒谎（保护计数耗尽那一回合） | 预告只判"有没有保护"，不读保护**计数**；结算在计数递减到 0 的那回合会真的停电 | 判定抽成 `colonyTurn.resolveBlackout`，结算与预告共用。**"有没有保护"和"还剩几次"是两件事** |
 | 加 import 重复 import 同一符号（TS2300） | 追加符号时文件下方原本已有一行等价 import | 加 import 前 grep 该文件是否已有同一模块的 import；改完检出重复绑定 |

@@ -301,6 +301,8 @@ export function computeColonyPower(
       relicPct: relicAllPct / 100,
       repeatPct: 0,
       b26Pct: 0,
+      // 星产建筑加成只作用于**食物产出**（B37），发电不吃这一段；键必须写全（Record 强制）
+      starPct: 0,
     };
     const combinedPct = Object.values(sources).reduce((a, b) => a + b, 0);
     // ⚠ 百分比一律存**小数**（0.15 = +15%），与产出建筑口径统一：曾出现"电力存百分数、产出存小数"，

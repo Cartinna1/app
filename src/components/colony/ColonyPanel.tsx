@@ -883,8 +883,10 @@ function ColonyPanel(props: ColonyPanelProps) {
                         <span className={`text-base font-bold ${tech.isRepeatable ? 'text-pink-300' : 'text-purple-300'}`}>{tech.name}</span>
                         {tech.isRepeatable && <span className="text-xs px-1.5 py-0.5 rounded bg-pink-900/30 text-pink-400 border border-pink-700/30">循环</span>}
                         <span className="text-sm text-slate-500">{tech.turns}回合 · {tech.cost}点</span>
-                        {/* 星产消耗（星产科技 T37~T46）：不足标红并在同一行说明（用户裁定「一起显示」） */}
-                        {tech.costGoods && Object.entries(tech.costGoods).map(([goodId, need]) => {
+                        {/* 星产消耗（星产科技 T37~T46）：不足标红并在同一行说明（用户裁定「一起显示」）
+                            ⚠ `tech` 是 any（研究选项混了循环科技），Object.entries 的 T 会被推成 unknown
+                            → 必须显式标 Record<string, number>，否则 `need` 是 unknown 会报 TS2365/TS2322 */}
+                        {tech.costGoods && (Object.entries(tech.costGoods as Record<string, number>)).map(([goodId, need]) => {
                           const actualNeed = need || 0;
                           const have = planetGoods[goodId] || 0;
                           const enough = have >= actualNeed;
