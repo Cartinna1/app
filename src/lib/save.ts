@@ -4,6 +4,7 @@
 
 import type { GameState, SaveData, Mothership } from '@/types/game';
 import { FACTIONS, POLICY_EFFECTS, refreshFactionPrices } from '@/data/factions';
+import { normalizeMining } from '@/lib/mining/miningTurn';
 import { createGalaxyState } from '@/data/galaxy/nodes';
 import { BLACK_MARKET_DEFAULT } from '@/data/exchangeRates';
 
@@ -51,7 +52,7 @@ export const BGM_MUTED_KEY = 'bgm_muted';
  *       老档缺这两项由 stateFromSave **字段级**兜底成空板 / 空对象（= 没有悬赏、没有清剿记录，
  *       与"旧档不该凭空多出一批委托、也不该凭空多出一条冷却"一致）。
  *     ⚠ 本版只让字段**先存在**，暂时没有任何读写方（业务逻辑在后续步骤接入）。 */
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 
 /** 存档结构校验（防止损坏/恶意存档导致崩溃） */
 export function validateSaveData(data: unknown): data is Record<string, unknown> {
@@ -109,6 +110,8 @@ export function buildSaveData(prev: GameState): SaveData {
     // 银河雇佣兵协会（v9）：整体带出，不逐字段展开（字段增减只改 types + 兜底）
     bounties: prev.bounties,
     lairClearedTurn: prev.lairClearedTurn,
+    // 星产与开采（v10）：整体带出（库存 + 矿点状态，字段增减只改 types 与兜底）
+    mining: prev.mining,
   };
 }
 
@@ -204,10 +207,19 @@ export function stateFromSave(d: Record<string, any>): GameState {
     bounties: d.bounties || { batchTurn: 0, offered: [], active: [], restUntilTurn: 0 },
     // 老巢清剿计时器：缺失 = 一个老巢都没被清剿过（= 没有冷却，全部可打）。
     lairClearedTurn: d.lairClearedTurn || {},
+    // ===== 星产与开采（v10 新增）=====
+    // 字段级兜底唯一一处：老档没有 mining → 全新初始态（全未占有 / 库存全 0）。
+    // ⚠ 兜底必须与 gameReducer.createInitialGameState 的初值一致，但**不能共享同一对象**
+    //   （normalizeMining 每次新建，避免"读档后的空态"与"新开局的空态"同引用）。
+    // 殖民地所在星球：**唯一真值 = ship.galaxy.colonizedNodeId**（AGENTS §九「位置真值」），不要用第二个来源
+    mining: normalizeMining(d.mining, d.ships?.[0]?.galaxy?.colonizedNodeId ?? null),
     // **运行期字段**（不进存档）：与 `battle: null` 同一条规则 —— 读档一律没有"正在打的悬赏战"。
     // 按 AGENTS 第四节，不进档的字段也必须在 stateFromSave 里给初值，否则读档后是 undefined，
     // 各处 `state.bountyBattleId` 的判空会与 `null` 语义混淆。
     bountyBattleId: null,
+    // 矿区战的运行期标记（不进存档，规则同 bountyBattleId）
+    miningBattleId: null,
+    miningBattleKind: null,
   };
 }
 

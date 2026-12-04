@@ -36,6 +36,11 @@ import { getPermaBonusValue } from '@/data/galaxy/permaBonuses';
 import { FACTIONS } from '@/data/factions';
 import { raidHintLines } from '@/lib/battle/raid';
 import { STOCK_DELIST } from '@/lib/turn/priceFluctuation';
+// 星产与开采（M1-C）：矿点警报只读 mining 的数据 + 常量，判定与文案不在这里重写
+import { ALL_PLANET_GOOD_IDS, getPlanetGood, getStockCap } from '@/data/planetGoods';
+import { GALAXY_NODE_MAP } from '@/data/galaxy/nodes';
+import { MINING_GRACE_TURNS, MINING_RAID_ENEMY_NAME } from '@/lib/mining/miningTurn';
+import { hasOutpost, isNodeDiscoveredOf } from '@/lib/mining/miningView';
 
 export type HintSeverity = 'danger' | 'warn' | 'info';
 
@@ -107,6 +112,35 @@ export function getNextTurnHints(state: GameState, ctx: NextTurnHintContext = {}
   //    danger / warn 两档放 A 段最前（掠夺是"会掉资源"的事，最该先看到）；info 档（免疫期）归入 C 段播报。
   const raidHints = raidHintLines(state);
   out.push(...raidHints.filter((h) => h.severity !== 'info'));
+
+  // A0b 矿点警报 / 停产 / 仓满（星产与开采 M1-C）：文案与判定都读 mining 的数据与常量，不重写算式。
+  //   优先级放在掠夺之后（掠夺会掉资源，矿区只是停产）但仍属 danger/warn。
+  const outpost = hasOutpost(state);
+  for (const goodId of ALL_PLANET_GOOD_IDS) {
+    const def = getPlanetGood(goodId);
+    if (!def) continue;
+    if (!isNodeDiscoveredOf(state, def.nodeId)) continue;
+    const site = state.mining.sites[def.nodeId];
+    if (!site) continue;
+    const name = `${def.name}矿点（${GALAXY_NODE_MAP[def.nodeId]?.name ?? def.nodeId}）`;
+    if (site.state === 'normal' && site.graceTurns > 0) {
+      out.push({
+        id: `mining_alert_${def.id}`,
+        severity: 'danger',
+        text: `${name}遭${MINING_RAID_ENEMY_NAME}：宽限还剩 ${site.graceTurns} 回合（共 ${MINING_GRACE_TURNS}），逾期停产`,
+      });
+    } else if (site.state === 'halted' && !site.raidersCleared) {
+      out.push({ id: `mining_halted_${def.id}`, severity: 'danger', text: `${name}已停产：派舰队清剿（虫洞 1 回合）` });
+    } else if (site.state === 'halted' && site.raidersCleared) {
+      out.push({ id: `mining_redeploy_${def.id}`, severity: 'warn', text: `${name}已清剿，重新部署舰队才能恢复产出` });
+    } else if (site.state === 'normal' && site.graceTurns === 0) {
+      const cap = getStockCap(def, outpost);
+      const have = state.mining.goods[def.id] ?? 0;
+      if (have >= cap) {
+        out.push({ id: `mining_capped_${def.id}`, severity: 'warn', text: `${name}仓满（${have}/${cap}），暂停产出 —— 用掉或卖掉` });
+      }
+    }
+  }
 
   // A1 产品过期（结算口径：shipTurn 用 `p.expiresAt > turn` 过滤，故 expiresAt <= 下回合 即下回合消失）
   const expiring = ship.products.filter((p) => p.expiresAt <= next);

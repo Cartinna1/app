@@ -888,9 +888,9 @@ const J = (v) => JSON.stringify(v);
     check(stillThere.length === 0, '**已删除的导出一个不剩**（raidRewardView / raidLootView / raidSettlementLostText / raidLootDetailEmpty / RAID_NO_LOOT_TEXT / RAID_LOOT_PREFIX / EMPTY_RAID_LOOT_DETAIL）', J(stillThere));
 
     // ---- 存档：掠夺结算不再有独立字段；旧档照常读（v9 起版本号由雇佣兵协会的字段抬到 9）----
-    check(SAVE_VERSION === 9, '**SAVE_VERSION = 9**（v9 是雇佣兵协会的 bounties/lairClearedTurn；掠夺结算字段仍不存在）', String(SAVE_VERSION));
+    check(SAVE_VERSION === 10, '**SAVE_VERSION = 10**（v9 = 雇佣兵协会；v10 = 星产 mining；掠夺结算字段仍不存在）', String(SAVE_VERSION));
     const save = buildSaveData(afterWin);
-    check(save.saveVersion === 9 && !('lastRaidSettlement' in save) && !('lastRaidReward' in save),
+    check(save.saveVersion === 10 && !('lastRaidSettlement' in save) && !('lastRaidReward' in save),
       'buildSaveData 不再写掠夺结算字段（存档清单干净）', J(Object.keys(save).filter((k) => /Raid/i.test(k))));
     const roundTrip = migrateSave(stateFromSave(JSON.parse(JSON.stringify(save))));
     check(roundTrip.eventLog.length === afterWin.eventLog.length && roundTrip.eventLog[0].detail === afterWin.eventLog[0].detail,

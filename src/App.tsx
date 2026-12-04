@@ -112,6 +112,11 @@ function App() {
     // 船坞与造舰（V1.5 §8）：机库页签的船坞面板
     enqueueBuild,
     cancelBuild,
+  claimMining,
+  recallMining,
+  abandonMining,
+  startMiningRescue,
+  sellPlanetGoods,
     // 机库（V1.5 §10.1）：卡库 / 舰队 / 编成
     deleteBattleFleet,
     renameBattleFleet,
@@ -238,6 +243,11 @@ function App() {
           onCreateBattleFleet={createBattleFleet}
           onEnqueueBuild={enqueueBuild}
           onCancelBuild={cancelBuild}
+          onClaimMining={claimMining}
+          onRecallMining={recallMining}
+          onAbandonMining={abandonMining}
+          onStartMiningRescue={startMiningRescue}
+          onSellPlanetGoods={sellPlanetGoods}
           onDeleteBattleFleet={deleteBattleFleet}
           onRenameBattleFleet={renameBattleFleet}
           onAddShipToFleet={addShipToFleet}

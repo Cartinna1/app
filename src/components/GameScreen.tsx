@@ -1,6 +1,8 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import type { GameState, EventOption, ResourceChange, ChoiceEvent } from '@/types/game';
 import type { BattleAction, BattleFleet, PirateBossId, ShipCardId } from '@/types/battle';
+import type { PlanetGoodId } from '@/types/mining';
+import { ALL_PLANET_GOOD_IDS } from '@/data/planetGoods';
 import type { DodgeReason } from '@/hooks/useEvent';
 import {
   LayoutDashboard,
@@ -29,6 +31,7 @@ import {
   Warehouse,
   Volume2,
   VolumeX,
+  Package,
 } from 'lucide-react';
 import StockMarket from './StockMarket';
 import MaterialMarket from './MaterialMarket';
@@ -162,6 +165,12 @@ interface GameScreenProps {
   onEnqueueBuild: (cardId: ShipCardId) => void;
   /** 取消未开工的排队项（CANCEL_BUILD，入参是队列下标） */
   onCancelBuild: (index: number) => void;
+  // ===== 星产与开采（M1-C）：矿点区块的动作 =====
+  onClaimMining: (nodeId: string, fleetId: string) => void;
+  onRecallMining: (nodeId: string) => void;
+  onAbandonMining: (nodeId: string) => void;
+  onStartMiningRescue: (nodeId: string, fleetId: string) => void;
+  onSellPlanetGoods: (goodId: PlanetGoodId, quantity: number) => void;
   // ===== 机库（V1.5 §10.1：卡库 / 舰队 / 编成）只接「机库」页签 =====
   /** 删除一支舰队（DELETE_BATTLE_FLEET；出征中的舰队由 reducer 守卫拦住） */
   onDeleteBattleFleet: (fleetId: string) => void;
@@ -282,6 +291,11 @@ export default function GameScreen({
   onCreateBattleFleet,
   onEnqueueBuild,
   onCancelBuild,
+  onClaimMining,
+  onRecallMining,
+  onAbandonMining,
+  onStartMiningRescue,
+  onSellPlanetGoods,
   onDeleteBattleFleet,
   onRenameBattleFleet,
   onAddShipToFleet,
@@ -387,6 +401,11 @@ export default function GameScreen({
   };
 
   const currentShip = gameState.ships[0];
+  // 星产总库存（M1-C 资源行汇总）：数量唯一真值 = mining.goods，这里只是求和展示
+  const planetGoodTotal = useMemo(
+    () => ALL_PLANET_GOOD_IDS.reduce((n, id) => n + (gameState.mining.goods[id] ?? 0), 0),
+    [gameState.mining.goods],
+  );
   const totalAssets = currentShip ? getShipTotalAssets(currentShip) : 0;
 
   // 贸易面板数据：useMemo 保持引用稳定，避免每次渲染击穿 TradePanel 的 memo
@@ -504,6 +523,14 @@ export default function GameScreen({
                   <span className="text-[10px] text-purple-400">星尘</span>
                   <span className="text-purple-300 font-bold text-sm">{currentShip.stardust}</span>
                 </div>
+                {/* 星产汇总（M1-C）：只显示总数，明细在 机库 → 总览 → 矿点（H8：不挤爆资源行） */}
+                {planetGoodTotal > 0 ? (
+                  <div className="flex items-center gap-1" title="星产明细见 机库 → 总览 → 矿点">
+                    <Package size={11} className="text-cyan-400" />
+                    <span className="text-[10px] text-cyan-400">星产</span>
+                    <span className="text-cyan-300 font-bold text-sm">{planetGoodTotal}</span>
+                  </div>
+                ) : null}
               </div>
               {/* 总资产 - 桌面端显示 */}
               <div className="hidden md:block text-sm text-slate-400">
@@ -762,6 +789,12 @@ export default function GameScreen({
               onToggleDefending={onToggleFleetDefending}
               onEnqueueBuild={onEnqueueBuild}
               onCancelBuild={onCancelBuild}
+      onClaimMining={onClaimMining}
+      onRedeployMining={onClaimMining}
+      onRescueMining={onStartMiningRescue}
+      onRecallMining={onRecallMining}
+      onAbandonMining={onAbandonMining}
+      onSellPlanetGoods={onSellPlanetGoods}
             />
           </div>
           {currentShip && (

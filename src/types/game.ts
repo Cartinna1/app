@@ -11,6 +11,7 @@ import type {
   PirateBossId,
   ShipCardId,
 } from './battle';
+import type { MiningState, PlanetGoodId } from './mining';
 
 export interface Faction {
   id: string;
@@ -427,6 +428,16 @@ export interface GameState {
    *  决定掠夺队是否改名）；本字段是计时器（会被后一次清剿覆盖，只决定能不能再打）。
    *  旧档兜底 = `{}`。 */
   lairClearedTurn: Record<string, number>;
+  // ===== 星产与开采（saveVersion 10，M1 地基）=====
+  /** 星产库存 + 10 个矿点状态（唯一真值：`mining.goods`）。
+   *  口径见 `docs/04-星产与开采.md` §十六（方案甲 · 库存上限模型：无枯竭、无恢复）。
+   *  旧档兜底 = `createInitialMiningState()`（全部未占有、库存全 0，见 lib/save.stateFromSave）。 */
+  mining: MiningState;
+  // ===== 星产与开采（M1-B）：两个**运行期**字段，与 bountyBattleId 同一条规矩（不进存档）=====
+  /** 当前这场战斗在打哪个矿点（null / 缺省 = 不是矿区战） */
+  miningBattleId?: string | null;
+  /** 矿区战类型：`garrison` = 守军防守战（输 → 进宽限）；`rescue` = 虫洞清剿战（赢 → 恢复或仅清剿） */
+  miningBattleKind?: 'garrison' | 'rescue' | null;
   /** **运行期字段**：当前这场战斗是为哪条悬赏打的（null / 缺省 = 普通战斗或没有）。
    *  ⚠ 与 `battle` 同生命周期，**不进存档**（`SaveData` 的 Pick 里没有它，读档一律 `null`）；
    *  ⚠ 不许拿它当"有没有战斗"的判据 —— 那是 `battle`（`battleBoard(state)`）的事。 */
@@ -457,6 +468,19 @@ export type GameAction =
   | { type: 'START_EXPEDITION_BATTLE' }
   | { type: 'BATTLE_ACTION'; action: BattleAction }
   | { type: 'END_BATTLE' }
+  // ===== 星产与开采（M1-B）=====
+  /** 派舰队占点（扣 MINING_CLAIM_GOLD；在途回合数由 **reducer** 用 getGalaxyTurns 算，UI 不传） */
+  | { type: 'CLAIM_MINING'; nodeId: string; fleetId: string }
+  /** 召回驻守舰队（矿点继续产） */
+  | { type: 'RECALL_MINING'; nodeId: string }
+  /** 主动弃占（不退款） */
+  | { type: 'ABANDON_MINING'; nodeId: string }
+  /** 派舰队清剿（紧急虫洞，固定 1 回合） */
+  | { type: 'START_MINING_RESCUE'; nodeId: string; fleetId: string }
+  /** 每回合推进（产出 / 宽限 / 停产 / 占点抵达 / 清剿计时）；由 useTurn 派发 */
+  | { type: 'TICK_MINING' }
+  /** 卖星产（数量与上限都读 mining.goods） */
+  | { type: 'SELL_PLANET_GOODS'; goodId: PlanetGoodId; quantity: number }
   | { type: 'TICK_BATTLE_STATE' }
   // 掠夺循环（V1.5 §10.2）：触发时登记倒计时与掠夺队支数；掠夺成功时按实扣值结算资源损失。
   //   · START_RAID / ARRIVE_RAID / APPLY_RAID_LOOT 的派发方只有 useTurn（每回合编排），UI 不直接派发；
@@ -500,4 +524,6 @@ export type SaveData = Pick<
   // 银河雇佣兵协会（v9 新增）：悬赏板 + 老巢清剿计时器
   // ⚠ `bountyBattleId`（运行期字段）**故意不进存档**（与 `battle` 同一条规则）
   | 'bounties' | 'lairClearedTurn'
+  // 星产与开采（v10 新增）：库存 + 矿点状态
+  | 'mining'
 > & { saveVersion: number };

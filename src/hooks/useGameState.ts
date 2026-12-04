@@ -1,6 +1,7 @@
 import { useReducer, useCallback, useRef } from 'react';
 import type { Mothership, GameState } from '@/types/game';
 import type { BattleAction, PirateBossId, ShipCardId } from '@/types/battle';
+import type { PlanetGoodId } from '@/types/mining';
 import { gameReducer, createInitialGameState } from './gameReducer';
 import { useStock } from './useStock';
 import { useProduction } from './useProduction';
@@ -464,6 +465,28 @@ export function useGameState() {
     dispatch({ type: 'CANCEL_BUILD', index });
   }, []);
 
+  // ===== 星产与开采（M1-C）：五个动作都只派发，判定与扣费全在 reducer =====
+  /** 派舰队占点（在途回合数由 reducer 用 getGalaxyTurns 算；重新部署走同一个 action） */
+  const claimMining = useCallback((nodeId: string, fleetId: string) => {
+    dispatch({ type: 'CLAIM_MINING', nodeId, fleetId });
+  }, []);
+  /** 召回驻守舰队（矿点继续产） */
+  const recallMining = useCallback((nodeId: string) => {
+    dispatch({ type: 'RECALL_MINING', nodeId });
+  }, []);
+  /** 主动弃占（不退款） */
+  const abandonMining = useCallback((nodeId: string) => {
+    dispatch({ type: 'ABANDON_MINING', nodeId });
+  }, []);
+  /** 派舰队清剿（紧急虫洞，固定 1 回合） */
+  const startMiningRescue = useCallback((nodeId: string, fleetId: string) => {
+    dispatch({ type: 'START_MINING_RESCUE', nodeId, fleetId });
+  }, []);
+  /** 卖星产（数量与上限同源于 mining.goods，reducer 里夹到持有量） */
+  const sellPlanetGoods = useCallback((goodId: PlanetGoodId, quantity: number) => {
+    dispatch({ type: 'SELL_PLANET_GOODS', goodId, quantity });
+  }, []);
+
   /** 每个游戏回合调用一次（出征 / 掠夺倒计时各减 1）。
    *  ⚠ **真正的 TICK 派发在 `useTurn.nextTurn` 内部**（与 START_BATTLE / ARRIVE_RAID 同一批），
    *    本回调**没有 UI 调用点** —— 保留它只为脚本/调试手动推进倒计时。
@@ -580,6 +603,12 @@ export function useGameState() {
     // 船坞与造舰（V1.5 §8.2 / §8.3：船坞建筑在殖民地页签建造，造舰在机库页签的船坞面板下单）
     enqueueBuild,
     cancelBuild,
+    // 星产与开采（M1-C）
+    claimMining,
+    recallMining,
+    abandonMining,
+    startMiningRescue,
+    sellPlanetGoods,
 
     // 存档
     autoSave,
