@@ -494,6 +494,28 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const quietMining = getNextTurnHints(hintState({ mining: MT.createInitialMiningState() }));
   check(!quietMining.some((h) => /^mining_/.test(h.id)), '没有矿点时不留噪音');
 
+  // ============ ⑮ 接线静态断言（防"注释里写了、代码里没有"） ============
+  console.log('\n=== ⑮ 接线静态断言（useTurn 真的派发 TICK_MINING） ===');
+  const fs = require('fs');
+  const pathMod = require('path');
+  const ROOT2 = pathMod.resolve(__dirname, '..');
+  const useTurnSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/hooks/useTurn.ts'), 'utf8');
+  check(/dispatch\(\{\s*type:\s*'TICK_MINING'\s*\}\)/.test(useTurnSrc), 'useTurn 里有 `dispatch({ type: \'TICK_MINING\' })` 调用（不是只有注释）');
+  const reducerSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/hooks/gameReducer.ts'), 'utf8');
+  for (const t of ['CLAIM_MINING', 'RECALL_MINING', 'ABANDON_MINING', 'START_MINING_RESCUE', 'TICK_MINING', 'SELL_PLANET_GOODS']) {
+    check(new RegExp("case '" + t + "'").test(reducerSrc), 'reducer 处理 ' + t);
+  }
+  // 每个新 action 都必须**真的有人派发**（AGENTS §九：别留死 action）
+  const gameStateSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/hooks/useGameState.ts'), 'utf8');
+  for (const t of ['CLAIM_MINING', 'RECALL_MINING', 'ABANDON_MINING', 'START_MINING_RESCUE', 'SELL_PLANET_GOODS']) {
+    check(new RegExp("type: '" + t + "'").test(gameStateSrc), 'useGameState 派发 ' + t);
+  }
+  // 机库总览挂了矿点区块；GameScreen 把动作透传下去
+  const hangarSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/components/hangar/HangarTab.tsx'), 'utf8');
+  check(/<MiningSection/.test(hangarSrc), '机库总览挂载 MiningSection');
+  const screenSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/components/GameScreen.tsx'), 'utf8');
+  check(/onClaimMining=\{onClaimMining\}/.test(screenSrc), 'GameScreen 把 onClaimMining 传给机库');
+
   // ============ 汇总 ============
   console.log('\n=== 星产与开采（M1-A / M1-B / M1-C）验收结果 ===');
   if (fails.length === 0) {
