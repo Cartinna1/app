@@ -24,7 +24,7 @@ import { GALAXY_NODE_MAP } from '@/data/galaxy/nodes';
 import { isNodeDiscovered } from '@/lib/galaxy/knowledge';
 import { getGalaxyTurns } from '@/lib/galaxy/graph';
 import { getBlockedNodeIds } from '@/lib/galaxy/access';
-import { MINING_RAID_ENEMY_NAME, MINING_RESCUE_COOLDOWN, needsRedeploy } from '@/lib/mining/miningTurn';
+import { MINING_RAID_ENEMY_NAME, MINING_RESCUE_COOLDOWN } from '@/lib/mining/miningTurn';
 
 /** 行排序权重（小 → 前） */
 const TONE_ORDER = { danger: 0, warn: 1, info: 2, ok: 3, muted: 4 } as const;

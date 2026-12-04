@@ -88,7 +88,6 @@ export function normalizeMining(raw: unknown, colonyNodeId: string | null): Mini
     const def = getPlanetGood(g);
     if (!def) continue;
     const s = (sitesRaw[def.nodeId] ?? {}) as Record<string, unknown>;
-    const empty = createEmptySite();
     const stateText = typeof s.state === 'string' ? s.state : '';
     const state: MiningSiteState =
       stateText === 'normal' || stateText === 'halted' || stateText === 'deploying' ? stateText : 'unclaimed';

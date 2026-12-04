@@ -31,7 +31,6 @@ import {
   Warehouse,
   Volume2,
   VolumeX,
-  Package,
 } from 'lucide-react';
 import StockMarket from './StockMarket';
 import MaterialMarket from './MaterialMarket';

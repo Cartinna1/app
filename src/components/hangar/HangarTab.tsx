@@ -399,7 +399,7 @@ function HangarTabBase({
           <MiningSection
             view={miningView}
             tradeRows={goodRows}
-            fleets={fleetList}
+            fleets={fleets}
             expeditionFleetId={state.expedition ? state.expedition.fleetId : null}
             onClaim={onClaimMining}
             onRedeploy={onRedeployMining}
