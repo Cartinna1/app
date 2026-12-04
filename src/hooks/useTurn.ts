@@ -40,6 +40,8 @@ export function useTurn(
     | Extract<GameAction, { type: 'START_RAID' }>
     | Extract<GameAction, { type: 'ARRIVE_RAID' }>
     | Extract<GameAction, { type: 'APPLY_RAID_LOOT' }>
+      // 星产与开采：每回合推进（产出 / 宽限 / 停产 / 占点抵达 / 清剿计时）
+      | Extract<GameAction, { type: 'TICK_MINING' }>
   >,
   autoSave: () => void
 ) {

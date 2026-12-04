@@ -501,6 +501,7 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const ROOT2 = pathMod.resolve(__dirname, '..');
   const useTurnSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/hooks/useTurn.ts'), 'utf8');
   check(/dispatch\(\{\s*type:\s*'TICK_MINING'\s*\}\)/.test(useTurnSrc), 'useTurn 里有 `dispatch({ type: \'TICK_MINING\' })` 调用（不是只有注释）');
+  check(/Extract<GameAction, \{ type: 'TICK_MINING' \}>/.test(useTurnSrc), "useTurn 的 dispatch 窄联合里列了 TICK_MINING（否则 tsc 会报 TS2322）");
   const reducerSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/hooks/gameReducer.ts'), 'utf8');
   for (const t of ['CLAIM_MINING', 'RECALL_MINING', 'ABANDON_MINING', 'START_MINING_RESCUE', 'TICK_MINING', 'SELL_PLANET_GOODS']) {
     check(new RegExp("case '" + t + "'").test(reducerSrc), 'reducer 处理 ' + t);
