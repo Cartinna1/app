@@ -21,7 +21,7 @@ import { ALL_CARDS, compareCardOrder } from './cardIndex';
 import { BATTLE_TUNING } from '@/data/battle/tuning';
 // 「舰队被星际开采占用」的唯一判据在 mining 侧（占点在途 / 驻守 / 清剿在途）：
 // 机库与采矿共用同一份判定与同一句原因（AGENTS §三；交接文档 G1 的互斥反方向）。
-import { findMiningAssignment, miningAssignmentReason } from '@/lib/mining/miningTurn';
+import { findMiningAssignment, miningAssignmentReason, miningAssignmentLabel } from '@/lib/mining/miningTurn';
 // 舰船图在战斗里的出口是「卡面 320×190」与「场上横条 370×144」，机库沿用同一套图位，
 // 故复用 view.ts 的 unitArtSrc（内部已走 getThumbPath 缩略图，AGENTS 第五节：不许再写第二套命名）。
 import { unitArtSrc } from './view';
@@ -94,6 +94,9 @@ export interface FleetRow {
   onExpedition: boolean;
   /** 是否被开采占用（驻守矿点 / 占点在途 / 清剿在途；唯一判据 = mining.findMiningAssignment） */
   onMining: boolean;
+  /** 开采占用的**状态徽章**（「前往矿点」/「驻守矿点」/「清剿中」；空串 = 没被占用）。
+   *  ⚠ 在途 ≠ 已开采：只显示「开采中」会让玩家以为舰队已经到矿点了（用户 2026-12-04 实测）。 */
+  miningLabel: string;
   /** 能否编成/打标签/删除（出征中、或被开采占用 = false） */
   canEdit: boolean;
   /** 不能编成/打标签/删除的中文原因（可编辑时为空串）—— UI 直接渲染，不许自己拼 */
@@ -285,6 +288,7 @@ export function fleetRows(state: GameState): FleetRow[] {
       capacityLeft: capacityLeft > 0 ? capacityLeft : 0,
       onExpedition,
       onMining: !!mining,
+      miningLabel: mining ? miningAssignmentLabel(mining.kind) : '',
       canEdit: !onExpedition && !mining,
       canEditReason: onExpedition ? R_EXPEDITION : mining ? miningAssignmentReason(mining) : '',
       canRename: rename.ok,

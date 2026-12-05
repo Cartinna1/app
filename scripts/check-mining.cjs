@@ -90,6 +90,18 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check(t2.mining.sites.c_polar.state === 'normal', '第 2 回合抵达 → normal');
   check(t2.deployArrived.includes('c_polar'), 'deployArrived 报出该矿点');
   check((t2.mining.goods.frost_crystal || 0) > 0, '抵达那一回合**就产**', String(t2.mining.goods.frost_crystal));
+  // 抵达即驻守 + 清空在途位（否则舰队被永久判定为"在途"：不能出征/编成/再占点，也没有召回按钮）
+  check(t2.mining.sites.c_polar.deployFleetId === null, '抵达后清空 deployFleetId（不会永久占用舰队）');
+  check(t2.mining.sites.c_polar.garrisonFleetId === 'fleet-1', '抵达即驻守（舰队留在矿点当守军）');
+  const arrivedState = {
+    fleets: [{ id: 'fleet-1', name: '占点队', shipIds: ['i1'], defending: false }],
+    expedition: null,
+    mining: t2.mining,
+  };
+  check(MT.findMiningAssignment(arrivedState, 'fleet-1')?.kind === 'garrison', '抵达后占用类型 = 驻守（不是"在途"）');
+  check(MT.canUseFleetForMining(arrivedState, 'fleet-1').ok === false, '抵达后要再占别的点必须先召回');
+  const recalledForReuse = { ...arrivedState, mining: MT.recallGarrison(t2.mining, 'c_polar') };
+  check(MT.canUseFleetForMining(recalledForReuse, 'fleet-1').ok === true, '召回后舰队恢复可用');
 
   // ============ ④ 产出区间 + 殖民地 +1 ============
   console.log('\n=== ④ 产出区间与殖民地加成 ===');
@@ -232,6 +244,30 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check(clean.mining.sites.c_polar.graceTurns === 0, '负回合 → 0');
   check(clean.mining.sites.c_ruin.state === 'normal', '合法矿点保留');
   check(!('bogus' in clean.mining.goods), '未知星产键被丢弃');
+
+  // 旧版数据形状兼容 + 读档自愈（用户 2026-12-04 报「同一支舰队能反复占点 / 在途还能打防守标签」的根因：
+  // 早期草案把占用位写成 site.fleets={deployId,garrisonId}，读档丢了 id → 守卫认不出占用者）
+  const legacy = SV.stateFromSave({
+    turn: 3, ships: [],
+    mining: {
+      goods: {},
+      sites: {
+        c_polar: { state: 'deploying', source: 'claimed', deployTurnsLeft: 5, fleets: { deployId: 'fl-legacy', garrisonId: 'fl-g' } },
+        c_arid: { state: 'deploying', source: 'claimed', deployTurnsLeft: 4 },
+        c_ruin: { state: 'normal', source: 'claimed', deployFleetId: 'fl-arrived' },
+        c_desert: { state: 'deploying', source: 'claimed', deployTurnsLeft: 0, deployFleetId: 'fl-zero' },
+      },
+    },
+  });
+  check(legacy.mining.sites.c_polar.deployFleetId === 'fl-legacy', '旧版 fleets.deployId → 迁移成 deployFleetId（占用位不丢）');
+  check(legacy.mining.sites.c_polar.garrisonFleetId === 'fl-g', '旧版 fleets.garrisonId → 迁移成 garrisonFleetId');
+  check(legacy.mining.sites.c_arid.state === 'normal' && legacy.mining.sites.c_arid.deployTurnsLeft === 0,
+    '「在途但没有舰队」的幽灵在途 → 读档直接算已占有（不会再被反复占点）');
+  check(legacy.mining.sites.c_ruin.garrisonFleetId === 'fl-arrived' && legacy.mining.sites.c_ruin.deployFleetId === null,
+    '旧版抵达后残留的在途舰队 → 转为驻守并清空在途位');
+  check(legacy.mining.sites.c_desert.state === 'normal' && legacy.mining.sites.c_desert.garrisonFleetId === 'fl-zero',
+    '在途倒计时已归零 → 读档即算抵达（舰队转驻守）');
+
   const roundTrip = SV.stateFromSave(SV.buildSaveData(gs));
   check(eq(roundTrip.mining, gs.mining), '存档往返一致（mining）');
 
@@ -311,6 +347,8 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     `${tick1.mining.sites.c_polar.deployTurnsLeft}`);
   check(tick2.mining.sites.c_polar.deployTurnsLeft === 0, 'TICK_MINING 跑满回合数后归零');
   check(tick2.mining.sites.c_polar.state === 'normal', 'TICK_MINING 抵达 → normal');
+  check(tick2.mining.sites.c_polar.deployFleetId === null && tick2.mining.sites.c_polar.garrisonFleetId === 'fl-1',
+    'TICK_MINING 抵达 → 在途位清空、舰队转驻守（可召回）');
   check((tick2.mining.goods.frost_crystal || 0) > 0, 'TICK_MINING 会产星产');
   check(tick2.eventLog.some((e) => e.event === '矿点抵达'), '写「矿点抵达」事件');
 
@@ -336,8 +374,10 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check(abandonInTransit.mining.sites.c_polar.state === 'deploying', '在途期间不能弃占（reducer 守卫）');
 
   // 卖星产：数量与上限同源、超量只卖持有的
+  // ⚠ 卖出与特产同一条贸易前置守卫（必须停靠势力星系）→ 夹具把母舰放在 f01，否则一律卖不动
   const withGoods = {
     ...mk(),
+    ships: [{ ...mk().ships[0], galaxy: { ...(mk().ships[0].galaxy || {}), currentNodeId: 'f01' } }],
     mining: { ...MT.createInitialMiningState(), goods: { ...PG.createEmptyPlanetGoods(), frost_crystal: 5 } },
   };
   const sold3 = D(withGoods, { type: 'SELL_PLANET_GOODS', goodId: 'frost_crystal', quantity: 3 });
@@ -347,6 +387,14 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check(oversell.mining.goods.frost_crystal === 0, '超量卖出 → 只卖掉持有的 5');
   const sellZero = D(withGoods, { type: 'SELL_PLANET_GOODS', goodId: 'ruin_core', quantity: 3 });
   check(sellZero.mining.goods.ruin_core === 0 && sellZero.ships[0].gold === withGoods.ships[0].gold, '没有库存 → 卖不动');
+  // 不在势力星系 / 跃迁中 → 卖不动（与特产同一条守卫，reducer 也拦，不只是界面）
+  const movedShip = (galaxy) => ({ ...withGoods, ships: [{ ...withGoods.ships[0], galaxy: { ...(withGoods.ships[0].galaxy || {}), ...galaxy } }] });
+  const sellNoFaction = D(movedShip({ currentNodeId: 'c_polar' }), { type: 'SELL_PLANET_GOODS', goodId: 'frost_crystal', quantity: 2 });
+  check(sellNoFaction.mining.goods.frost_crystal === 5 && sellNoFaction.ships[0].gold === withGoods.ships[0].gold,
+    '不在势力星系 → 不能卖星产（reducer 守卫）');
+  const sellTraveling = D(movedShip({ currentNodeId: 'f01', travelTurnsRemaining: 2 }), { type: 'SELL_PLANET_GOODS', goodId: 'frost_crystal', quantity: 2 });
+  check(sellTraveling.mining.goods.frost_crystal === 5 && sellTraveling.ships[0].gold === withGoods.ships[0].gold,
+    '跃迁中 → 不能卖星产（reducer 守卫）');
 
   // ============ ⑫ 矿区战斗接线 ============
   console.log('\n=== ⑫ 矿区战斗接线（TICK_MINING 建场 + END_BATTLE 收尾） ===');
@@ -935,6 +983,22 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check(/planetGoodRows/.test(tradePanelSrc) && /onSellPlanetGoods/.test(tradePanelSrc), '贸易面板有「星产」分组（L1）');
   const gameScreenSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/components/GameScreen.tsx'), 'utf8');
   check(/setMiningFocusTick/.test(gameScreenSrc), '资源行「星产」可点击跳转（L5）');
+  // 卖出出口唯一 = 贸易面板；机库不做贩卖（用户 2026-12-04 裁定）+ 与特产同一条前置守卫
+  const miningSectionSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/components/hangar/MiningSection.tsx'), 'utf8');
+  check(!/onSell/.test(miningSectionSrc) && !/卖出（/.test(miningSectionSrc), '机库矿点区块不再有贩卖功能');
+  const hangarSrc3 = fs.readFileSync(pathMod.join(ROOT2, 'src/components/hangar/HangarTab.tsx'), 'utf8');
+  check(!/onSellPlanetGoods/.test(hangarSrc3), '机库不再透传卖星产动作');
+  check(!/onSellPlanetGoods=\{onSellPlanetGoods\}/.test(gameScreenSrc), 'GameScreen 不再把卖星产动作传给机库');
+  check(/需要停靠势力星系才能卖出星产/.test(tradePanelSrc), '贸易面板：不在势力星系时不给卖（写明原因）');
+  check(/tradeHereBlock/.test(reducerSrc), 'reducer 的卖星产走 tradeHereBlock 守卫（界面能点 ≠ 照收）');
+  const useTradeSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/hooks/useTrade.ts'), 'utf8');
+  check(/tradeHereBlock/.test(useTradeSrc), '特产买卖与星产卖出共用同一条贸易前置守卫');
+  // 舰队徽章：在途 ≠ 已开采（用户误以为"开采中 = 已到达"）
+  check(rowsFree[0].miningLabel === '' && rowsG1[0].miningLabel === '驻守矿点', 'FleetRow.miningLabel：没占用=空串 / 驻守=驻守矿点');
+  const deployLabelState = fleetRows(gDeploy)[0];
+  check(deployLabelState.miningLabel === '前往矿点', '占点在途徽章 = 「前往矿点」（不是"开采中"）');
+  const rescueLabelState = fleetRows(gRescue)[0];
+  check(rescueLabelState.miningLabel === '清剿中', '清剿在途徽章 = 「清剿中」');
 
   // ============ 汇总 ============
   console.log('\n=== 星产与开采（M1-A / M1-B / M1-C）验收结果 ===');

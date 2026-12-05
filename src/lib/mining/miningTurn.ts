@@ -92,18 +92,49 @@ export function normalizeMining(raw: unknown, colonyNodeId: string | null): Mini
     const stateText = typeof s.state === 'string' ? s.state : '';
     const state: MiningSiteState =
       stateText === 'normal' || stateText === 'halted' || stateText === 'deploying' ? stateText : 'unclaimed';
-    sites[def.nodeId] = {
+    // 兼容**旧版数据形状**：早期草案把舰队占用位写成 `site.fleets = { deployId, garrisonId }`。
+    // 只读一次兼容、统一搬进当前的扁平字段（否则读档后占用位丢失 → 同一支舰队能反复占点 / 去打防守标签）。
+    const legacy = (s.fleets && typeof s.fleets === 'object' ? s.fleets : {}) as Record<string, unknown>;
+    const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
+    const deployFleetId = str(s.deployFleetId) ?? str(legacy.deployId);
+    const garrisonFleetId = str(s.garrisonFleetId) ?? str(legacy.garrisonId);
+    const rescueFleetId = str(s.rescueFleetId) ?? str(legacy.rescueId);
+
+    let site: MiningSite = {
       state,
       source: s.source === 'colony' || s.source === 'claimed' ? s.source : state === 'unclaimed' ? null : 'claimed',
-      deployTurnsLeft: num(s.deployTurnsLeft),
-      deployFleetId: typeof s.deployFleetId === 'string' ? s.deployFleetId : null,
-      garrisonFleetId: typeof s.garrisonFleetId === 'string' ? s.garrisonFleetId : null,
+      deployTurnsLeft: state === 'deploying' ? num(s.deployTurnsLeft) : 0,
+      deployFleetId,
+      garrisonFleetId,
       graceTurns: num(s.graceTurns),
       raidersCleared: s.raidersCleared === true,
       rescueTurnsLeft: num(s.rescueTurnsLeft),
-      rescueFleetId: typeof s.rescueFleetId === 'string' ? s.rescueFleetId : null,
+      rescueFleetId,
       rescueCooldownUntil: num(s.rescueCooldownUntil),
     };
+
+    // 读档自愈（旧版数据）：
+    // ① 「在途但舰队不可考」的幽灵在途 → 直接算已占有（否则守卫查不到占用者：同一支舰队能反复占点）
+    // ② 「在途但倒计时已归零」→ 直接算抵达（舰队转为驻守）
+    // ③ 旧版抵达后不清 `deployFleetId`（会让人误以为"舰队还在航路上"）→ 转为驻守并清空在途位
+    if (site.state === 'deploying') {
+      if (site.deployTurnsLeft <= 0 || !site.deployFleetId) {
+        site = {
+          ...site,
+          state: 'normal',
+          deployTurnsLeft: 0,
+          garrisonFleetId: site.garrisonFleetId ?? site.deployFleetId ?? null,
+          deployFleetId: null,
+        };
+      }
+    } else if (site.deployFleetId) {
+      site = {
+        ...site,
+        garrisonFleetId: site.garrisonFleetId ?? site.deployFleetId,
+        deployFleetId: null,
+      };
+    }
+    sites[def.nodeId] = site;
   }
   return refreshColonySite({ goods, sites }, colonyNodeId);
 }
@@ -283,6 +314,13 @@ export function findMiningAssignment(
     if (site.rescueFleetId === fleetId) return { nodeId, kind: 'rescue' };
   }
   return null;
+}
+
+/** 被开采占用时的**状态徽章**文案（机库唯一出口）：在途 ≠ 已开采，别让玩家以为舰队已经到矿点 */
+export function miningAssignmentLabel(kind: MiningAssignmentKind): string {
+  if (kind === 'deploy') return '前往矿点';
+  if (kind === 'garrison') return '驻守矿点';
+  return '清剿中';
 }
 
 /** 被开采占用时给玩家看的中文原因（**唯一出口**；战斗侧与机库都读它，UI 不许自己拼） */
@@ -487,6 +525,11 @@ export function processMiningTurn(mining: MiningState, ctx: MiningTickContext): 
           ...site,
           state: 'normal',
           deployTurnsLeft: 0,
+          // 抵达即驻守：占点舰队**留在矿点当守军**（要它回家就在矿点行点「召回」）。
+          // ⚠ `deployFleetId` 必须清空：它是"在途"槽位，留着会让这支舰队一直被判定为在途
+          //   （无法出征 / 打防守标签 / 编成 / 再占点，且不在矿点显示召回按钮）——见 AGENTS-附录 10.1。
+          garrisonFleetId: site.garrisonFleetId ?? site.deployFleetId ?? null,
+          deployFleetId: null,
           raidersCleared: false,
           graceTurns: 0,
         };

@@ -18,7 +18,7 @@ import { BLACK_MARKET_DEFAULT } from '@/data/exchangeRates';
 import { rollMarketBuyStock, rollMarketSellDemand } from '@/lib/turn/factionTurn';
 import { createUid } from '@/lib/id';
 import { migrateSave } from '@/lib/save';
-import { getCurrentFactionId } from '@/lib/galaxy/access';
+import { getCurrentFactionId, tradeHereBlock } from '@/lib/galaxy/access';
 import { createBattle, cloneBattleState, deploy, attack, endTurn, resolvePending, aiTurn, BODY_HP } from '@/lib/battle/engine';
 import {
   RAID_LOOT_EVENT,
@@ -981,6 +981,9 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       if (!ship || action.quantity <= 0) return state;
       const def = getPlanetGood(action.goodId);
       if (!def) return state;
+      // 卖出星产与特产**同一条贸易前置守卫**（跃迁中 / 不在势力星系 → 不收）。唯一真值 =
+      // `lib/galaxy/access.tradeHereBlock`（贸易面板显示、useTrade 买/卖与这里共用一句原因）。
+      if (tradeHereBlock(ship)) return state;
       // ⚠ 数量与可卖上限**同一个真值**（mining.goods），不另算（AGENTS §12.8 H6）
       const have = state.mining.goods[action.goodId] ?? 0;
       const qty = Math.min(Math.floor(action.quantity), have);

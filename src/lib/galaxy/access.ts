@@ -28,6 +28,15 @@ export function getCurrentFactionId(ship: Mothership | undefined): string | null
   return node?.factionId ?? null;
 }
 
+/** 「此刻能不能做贸易」的唯一判据：跃迁中 / 不在势力星系 → 中文原因；`null` = 可以。
+ *  买/卖特产、黑市、合同、打探、投资与**星产卖出**共用；`hooks/useTrade.requireFactionHere`
+ *  与 reducer 的 `SELL_PLANET_GOODS` 都调它（否则会出现"界面能点、reducer 照收"的分叉）。 */
+export function tradeHereBlock(ship: Mothership | undefined): string | null {
+  if (!ship) return '舰队不存在';
+  if ((ship.galaxy?.travelTurnsRemaining ?? 0) > 0) return '跃迁中，抵达后才能进行贸易操作';
+  return getCurrentFactionId(ship) ? null : '此处没有可交易的势力，请先跃迁到势力星系';
+}
+
 /** 该节点能否进入（宿敌势力封锁时为 false；非势力节点恒可进入） */
 export function canEnterNode(nodeId: string, reputation: Record<string, number> | undefined): boolean {
   const node = getGalaxyNode(nodeId);

@@ -810,7 +810,6 @@ export default function GameScreen({
       onRescueMining={onStartMiningRescue}
       onRecallMining={onRecallMining}
       onAbandonMining={onAbandonMining}
-      onSellPlanetGoods={onSellPlanetGoods}
       focusMiningTick={miningFocusTick}
             />
           </div>

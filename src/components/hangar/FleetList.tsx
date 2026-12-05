@@ -112,7 +112,7 @@ function FleetListBase({
                 ) : null}
                 {f.onMining ? (
                   <span className="rounded border border-amber-500/70 bg-amber-900/40 px-1 text-[10px] font-bold text-amber-300">
-                    开采中
+                    {f.miningLabel}
                   </span>
                 ) : null}
                 {f.capacityLeft === 0 ? (

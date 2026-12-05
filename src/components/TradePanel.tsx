@@ -573,45 +573,55 @@ function TradePanel({ factions, ship, factionPrices, factionSellMultipliers, bla
               </>
             )}
 
-            {/* 星产卖出（L1）：数量与可卖上限同源于 mining.goods；单价走 tradePrice（含声望/距离折价） */}
-            {planetGoodRows.length > 0 && (
-              <div className="mt-5 pt-4 border-t border-slate-700">
-                <h4 className="text-sm font-bold text-slate-200 mb-1 flex items-center gap-2">
-                  <Package size={14} className="text-cyan-400" /> 星产
-                </h4>
-                <p className="text-xs text-slate-500 mb-2">
-                  在{currentFaction?.name || '当前星系'}卖出星产。单价已计声望与距离折价，不受特产 buff 影响。
-                </p>
-                <div className="space-y-1.5">
-                  {planetGoodRows.map((r) => {
-                    const qty = Math.max(1, Math.min(pgQty[r.goodId] ?? 1, r.sellable));
-                    return (
-                      <div key={r.goodId} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-700 bg-slate-800/40 px-3 py-2 text-xs">
-                        <span className="w-16 font-bold text-slate-300">{r.name}</span>
-                        <span className="text-slate-500">库存 {r.amount} · 单价 {r.unitPrice.toLocaleString()}</span>
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          pattern="[0-9]*"
-                          value={String(qty)}
-                          onChange={(e) => {
-                            const n = Number(e.target.value.replace(/[^0-9]/g, '')) || 1;
-                            setPgQty((prev) => ({ ...prev, [r.goodId]: n }));
-                          }}
-                          className="w-16 rounded-lg border border-slate-600 bg-slate-800 px-2 py-1 text-right text-slate-200"
-                        />
-                        <button
-                          onClick={() => onSellPlanetGoods(r.goodId, qty)}
-                          className="rounded-lg bg-emerald-700 px-2.5 py-1 font-bold text-white hover:bg-emerald-600"
-                        >
-                          卖出（+{getPlanetGoodSellRevenue(r.unitPrice, qty).toLocaleString()}）
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+            {/* 星产卖出（L1）：**唯一卖出出口**（机库已按用户裁定移除贩卖）。
+                与特产同一条前置守卫：必须停靠势力星系、且不在跃迁中（reducer 同源守卫 =
+                lib/galaxy/access.tradeHereBlock，界面能点 ≠ reducer 会收）。 */}
+            <div className="mt-5 pt-4 border-t border-slate-700">
+              <h4 className="text-sm font-bold text-slate-200 mb-1 flex items-center gap-2">
+                <Package size={14} className="text-cyan-400" /> 星产
+              </h4>
+              {isTraveling ? (
+                <p className="text-xs text-amber-400">跃迁中，抵达后才能卖出星产。</p>
+              ) : !currentFactionId ? (
+                <p className="text-xs text-amber-400">需要停靠势力星系才能卖出星产（当前星系没有可交易的势力）。</p>
+              ) : planetGoodRows.length === 0 ? (
+                <p className="text-xs text-slate-500">还没有星产 —— 占有矿点后每回合自动产出。</p>
+              ) : (
+                <>
+                  <p className="text-xs text-slate-500 mb-2">
+                    在{currentFaction?.name || '当前势力'}卖出星产。单价已计声望与距离折价，不受特产 buff 影响。
+                  </p>
+                  <div className="space-y-1.5">
+                    {planetGoodRows.map((r) => {
+                      const qty = Math.max(1, Math.min(pgQty[r.goodId] ?? 1, r.sellable));
+                      return (
+                        <div key={r.goodId} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-700 bg-slate-800/40 px-3 py-2 text-xs">
+                          <span className="w-16 font-bold text-slate-300">{r.name}</span>
+                          <span className="text-slate-500">库存 {r.amount} · 单价 {r.unitPrice.toLocaleString()}</span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            value={String(qty)}
+                            onChange={(e) => {
+                              const n = Number(e.target.value.replace(/[^0-9]/g, '')) || 1;
+                              setPgQty((prev) => ({ ...prev, [r.goodId]: n }));
+                            }}
+                            className="w-16 rounded-lg border border-slate-600 bg-slate-800 px-2 py-1 text-right text-slate-200"
+                          />
+                          <button
+                            onClick={() => onSellPlanetGoods(r.goodId, qty)}
+                            className="rounded-lg bg-emerald-700 px-2.5 py-1 font-bold text-white hover:bg-emerald-600"
+                          >
+                            卖出（+{getPlanetGoodSellRevenue(r.unitPrice, qty).toLocaleString()}）
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         )
       )}

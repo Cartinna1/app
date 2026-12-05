@@ -6,7 +6,7 @@ import { getContractItemKind, SMUGGLING_SUCCESS_RATE } from '@/lib/turn/contract
 import { getBuffMultiplier } from '@/lib/turn/factionTurn';
 import { INVEST_GOLD_PER_REP, INVEST_MAX_PER_TURN, BLACK_MARKET_DEFAULT } from '@/data/exchangeRates';
 import { getShipTravel } from '@/lib/galaxy/travel';
-import { checkRepBlock, getBlockedNodeIds, getCurrentFactionId, HOSTILE_TOLL_REP } from '@/lib/galaxy/access';
+import { checkRepBlock, getBlockedNodeIds, getCurrentFactionId, tradeHereBlock, HOSTILE_TOLL_REP } from '@/lib/galaxy/access';
 import { firstMissing, payCost } from '@/lib/turn/resourceCost';
 import { getGalaxyNode } from '@/data/galaxy/nodes';
 import { MATERIAL_NAME_MAP, ALL_MATERIAL_IDS } from '@/data/materialNames';
@@ -172,12 +172,9 @@ export function useTrade(
       return result;
     }, [gameState, dispatch, hasUnresolvedEvent]);
 
-  /** 贸易操作前置守卫：跃迁中不可操作，且必须停泊在势力星系 */
-  const requireFactionHere = (ship: Mothership | undefined): string | null => {
-    if (!ship) return '舰队不存在';
-    if (ship.galaxy.travelTurnsRemaining > 0) return '跃迁中，抵达后才能进行贸易操作';
-    return getCurrentFactionId(ship) ? null : '此处没有可交易的势力，请先跃迁到势力星系';
-  };
+  /** 贸易操作前置守卫：跃迁中不可操作，且必须停泊在势力星系
+   *  （唯一真值 = `lib/galaxy/access.tradeHereBlock`，reducer 的星产卖出也读同一份）。 */
+  const requireFactionHere = (ship: Mothership | undefined): string | null => tradeHereBlock(ship);
 
   // 购买特产（含声望折扣）
   const buySpecialty = useCallback(

@@ -3,7 +3,6 @@ import { LayoutGrid, Layers, Hammer, Flag } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { GameState } from '@/types/game';
 import type { BattleFleet, ShipCardId } from '@/types/battle';
-import type { PlanetGoodId } from '@/types/mining';
 import { BATTLE_CARDS } from '@/data/battle/cards';
 import {
   HANGAR_TAB_LABEL,
@@ -17,7 +16,7 @@ import {
   libraryRows,
   libraryShipCount,
 } from '@/lib/battle/hangar';
-import { miningOverview, planetGoodTradeRows } from '@/lib/mining/miningView';
+import { miningOverview } from '@/lib/mining/miningView';
 import type { HangarTabId } from '@/lib/battle/hangar';
 import { expeditionView } from '@/lib/battle/expedition';
 import { dockLevel } from '@/lib/battle/shipyard';
@@ -74,12 +73,12 @@ interface HangarTabProps {
   /** 取消未开工的排队项：dispatch CANCEL_BUILD，入参是队列下标 */
   onCancelBuild: (index: number) => void;
   // ===== 星产与开采（M1-C）：矿点区块的五个动作 =====
+  /** ⚠ **不在此卖星产**（用户 2026-12-04 裁定：机库不做贩卖，统一去「贸易」页签） */
   onClaimMining: (nodeId: string, fleetId: string) => void;
   onRedeployMining: (nodeId: string, fleetId: string) => void;
   onRescueMining: (nodeId: string, fleetId: string) => void;
   onRecallMining: (nodeId: string) => void;
   onAbandonMining: (nodeId: string) => void;
-  onSellPlanetGoods: (goodId: PlanetGoodId, quantity: number) => void;
   /** 资源行「星产」的跳转信号（自增计数；变了就把内部标签切回「总览」上的矿点区块）。
    *  矿点区块挂在总览标签底部，**不加第 5 个标签**（机库固定 4 标签）。 */
   focusMiningTick?: number;
@@ -155,7 +154,6 @@ function HangarTabBase({
   onRescueMining,
   onRecallMining,
   onAbandonMining,
-  onSellPlanetGoods,
   focusMiningTick = 0,
 }: HangarTabProps) {
   /** 当前标签（默认「总览」；用户 2026-08 口径） */
@@ -174,9 +172,8 @@ function HangarTabBase({
   const [renameValue, setRenameValue] = useState('');
 
   const overview = useMemo(() => hangarOverview(state), [state]);
-  // 矿点区块的两份渲染模型（M1-C）：判定与文案都在 lib，组件只渲染
+  // 矿点区块的渲染模型（M1-C）：判定与文案都在 lib，组件只渲染
   const miningView = useMemo(() => miningOverview(state), [state]);
-  const goodRows = useMemo(() => planetGoodTradeRows(state), [state]);
   const lib = useMemo(() => libraryRows(state), [state]);
   const fleetList = useMemo(() => fleetRows(state), [state]);
   const dock = useMemo(() => dockLevel(state), [state]);
@@ -408,13 +405,11 @@ function HangarTabBase({
           {/* 矿点区块（M1-C）：**挂在总览里**，不加第 5 个标签（AGENTS：机库固定 4 标签） */}
           <MiningSection
             view={miningView}
-            tradeRows={goodRows}
             onClaim={onClaimMining}
             onRedeploy={onRedeployMining}
             onRescue={onRescueMining}
             onRecall={onRecallMining}
             onAbandon={onAbandonMining}
-            onSell={onSellPlanetGoods}
           />
         </>
       ) : null}
