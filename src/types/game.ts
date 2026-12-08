@@ -201,6 +201,9 @@ export interface Mothership {
   stockBuyTurn: Record<string, number>;
   stockSellThisTurn?: Record<string, number>;
   stockSellQtyThisTurn?: Record<string, number>;
+  /** 股票停牌：stockId → **解冻回合**（当前回合 < 该值 = 停牌中，不能卖出）。
+   *  旧档缺省 = 没有停牌；入档随 ships 整体保存（见 lib/turn/stockEvents.ts）。 */
+  stockFreeze?: Record<string, number>;
   materials: Record<string, number>;
   products: { productId: string; expiresAt: number; materialCost: number }[];
   productionQueue: ProductionTask[];
@@ -240,6 +243,25 @@ export interface ResourceChange {
   allianceRounds?: number;
 }
 
+/** 股票事件效果（唯一结算入口：`lib/turn/stockEvents.ts`）。
+ *  ⚠ 股票事件是**事件与股票隔绝的唯一例外**：只允许改持仓/加停牌/收罚金，
+ *    仍然禁止写股价字段、禁止文案承诺股价涨跌（价格影响只能走 priceFluctuation）。 */
+export type StockEventKind = 'single' | 'sector' | 'all' | 'freeze';
+
+export interface StockEffect {
+  kind: StockEventKind;
+  /** 目标：largest = 持仓市值最大的一只；largestSector = 市值最大的板块；all = 全部持仓 */
+  target?: 'largest' | 'largestSector' | 'all';
+  /** 持仓变化百分比：-40 = 减 40%，+10 = 加 10%（四舍五入，见 stockEvents.resolve） */
+  pct?: number;
+  /** 罚金 = 当前持仓市值 × finePct%（金币；金币不足按现价强制卖出补足） */
+  finePct?: number;
+  /** 强制卖出（折价转让）：按现价 × priceFactor（缺省 1）× 卖出费率 */
+  sell?: { pct: number; priceFactor?: number };
+  /** 停牌回合数（解冻回合 = 当前回合 + freezeTurns） */
+  freezeTurns?: number;
+}
+
 /** 子结果（随机后续发展）—— 无玩家选择，随机触发 */
 export interface EventSubOutcome {
   probability: number;
@@ -263,6 +285,8 @@ export interface EventOutcome {
   resources: ResourceChange;
   subOutcomes?: EventSubOutcome[]; // 随机后续（二选一）
   subChoice?: EventSubChoice;      // 二级选择（二选一）
+  /** 股票事件效果（见 StockEffect；唯一的股票持仓改动入口） */
+  stockEffect?: StockEffect;
 }
 
 export interface EventOption {
@@ -285,7 +309,10 @@ export interface ChoiceEvent {
   id: string;
   name: string;
   description: string;
-  category: 'combat' | 'opportunity' | 'disaster' | 'social' | 'mystery' | 'business';
+  /** market = 股票/市场事件（只在持有股票时进池，见 useEvent.drawEvent） */
+  category: 'combat' | 'opportunity' | 'disaster' | 'social' | 'mystery' | 'business' | 'market';
+  /** 股票事件专用：持仓市值低于该值时**不进抽取池**（避免小仓位抽到核弹级事件） */
+  requiresHoldingsMin?: number;
   options: EventOption[];
 }
 

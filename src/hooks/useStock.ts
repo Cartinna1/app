@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import type { GameState } from '@/types/game';
 import { getStockFeeMult, getStockSellFeeMult } from '@/data/gameData';
 import { STOCK_DELIST, getStockTradingBlock } from '@/lib/turn/priceFluctuation';
+import { getStockFreezeBlock } from '@/lib/turn/stockEvents';
 import { pushGoldLog } from '@/lib/turn/goldLog';
 
 /** 股票 T+1 冷却判定（**唯一真值**）：买入当回合不能卖，`买入回合 + 1` 起可卖。
@@ -80,6 +81,9 @@ export function useStock(
           const stock = prev.stocks.find((s) => s.id === stockId);
           if (!stock) { result = { error: '股票不存在' }; return prev; }
           if (stock.delisted) { result = { error: `「${stock.name}」已退市，持仓已按 ${Math.round(STOCK_DELIST.RESIDUAL * 100)}% 残值清算` }; return prev; }
+          // 停牌：唯一判据 getStockFreezeBlock（面板禁用态与这里同源）
+          const freezeBlock = getStockFreezeBlock(ship, stockId, prev.turn, stock.name);
+          if (freezeBlock) { result = { error: freezeBlock }; return prev; }
           const hold = ship.stockHoldings[stockId] || 0;
           if (hold < quantity) { result = { error: '持仓不足' }; return prev; }
 

@@ -188,7 +188,7 @@ src/
 - 跨分支入口：跨分支共用的操作抽成**一个函数**由两处调用（`GalaxyMapPanel.renderTravelAction`）；删改 JSX 分支后确认没有操作入口只活在一个分支里。
 - 列表渲染：页签/入口一律遍历**完整数组**，需要分组就用显式清单，**不许 `slice(`/`filter` 静默截断**。
 - 移动端底栏（结构上固定行数，别靠换行）：单行 = 左侧**钉住**「结束回合 / 音乐」（各 52px，不参与滚动）+ 右侧 17 个页签**横向滚动**（`w-14` = 56px/个，全部渲染、不许 slice）；滚动条可见（`[&::-webkit-scrollbar]:h-1.5` + track/thumb + `[scrollbar-width:thin]`）、切页签用 `scrollIntoView({inline:'center'})`、右缘渐隐仅在有内容时显示（`tabStripMoreRight`，带 2px 容差防亚像素误判）；栏高 ≈64px → 根容器 `pb-[68px] md:pb-0`，nav 自身带 `pb-[env(safe-area-inset-bottom)]` 避开 iPhone 横条。**栏高与根容器留位是配对的，改任一边都要重算**。
-- 事件与股票双向隔绝（既定规划，勿再接通）：事件侧不读 `stocks`/股价、不写任何价格字段，股票侧不读事件字段与情报字段；新增市场影响一律走独立的态势/消息面机制（股票因子的唯一接入点在 `priceFluctuation` 的 `totalChange` 处）。**事件文案也不得承诺市场影响**（别写"股价将暴涨""买入后被套牢"；改写法见 `choiceEvents.ts` 的"把情报转手变现"）。
+- 事件与股票**价格**隔绝（2026-12 修订）：事件不读不写股价字段（`currentPrice`/`prices`），价格影响只走 `priceFluctuation` 的 `totalChange`；**唯一例外 = 股票事件**（`category:'market'`，数据 `data/stockEvents.ts`，结算 `lib/turn/stockEvents.ts`：只许改持仓/停牌/罚金）。事件文案仍不得承诺股价涨跌。
 - 引号：远征/剧情等数据文本一律用模板字符串（反引号）或转义 `\'`（**ASCII 引号会截断字符串**）；录入新文本后 grep `[\u4e00-\u9fff]'[\u4e00-\u9fff]` 自检。
 - import：**加 import 前先 grep 该文件是否已有同一模块的 import**；改完遍历 import 绑定检出同一文件的重复绑定（TS2300）。
 - 「还剩几回合」：先问结算那边算的是哪个函数——科研统一读 `colonyTurn.getResearchTargetTurns`（含极地 −1）；**"有没有保护"和"还剩几次"是两件事**，停电判定统一走 `colonyTurn.resolveBlackout`（结算与预告共用同一次调用）。

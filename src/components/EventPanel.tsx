@@ -2,11 +2,12 @@ import { useState, useEffect, useRef, useCallback, memo } from 'react';
 import type { ChoiceEvent, EventOption, ResourceChange, EventSubChoice, EventLogEntry } from '@/types/game';
 import type { ChooseResult, EventResult, DodgeReason } from '@/hooks/useEvent';
 import { famineHalveGold } from '@/lib/turn/shipTurn';
+import { formatStockEventTargetLine, formatStockEventText, type StockEventTarget } from '@/lib/turn/stockEvents';
 import {
   Swords, Star, AlertTriangle, Users, HelpCircle,
   Briefcase, ChevronRight, Lock, Clock, Sparkles,
   CheckCircle, Zap, ArrowLeft, Layers,
-  Coins, Wheat, Cog, Sparkle, Shield,
+  Coins, Wheat, Cog, Sparkle, Shield, TrendingUp, TrendingDown,
 } from 'lucide-react';
 
 interface EventPanelProps {
@@ -17,6 +18,8 @@ interface EventPanelProps {
   currentTurn: number;
   /** 母舰当前食物（用于按唯一真值 famineHalveGold 显示饥荒减半后的实收金币） */
   shipFood: number;
+  /** 股票事件的"点名"目标（实时跟随当前持仓；非股票事件/无持仓传 null） */
+  stockEventTarget: StockEventTarget | null;
   eventTriggeredThisTurn: boolean;
   onDrawEvent: (shipIndex: number) => ChoiceEvent | null;
   onChooseOption: (shipIndex: number, option: EventOption, accumulator: ResourceChange) => ChooseResult | null;
@@ -40,10 +43,11 @@ const categoryConfig = {
   social: { label: '社交', color: 'text-purple-400', border: 'border-purple-700/40', bg: 'bg-purple-950/30', icon: Users },
   mystery: { label: '神秘', color: 'text-indigo-400', border: 'border-indigo-700/40', bg: 'bg-indigo-950/30', icon: HelpCircle },
   business: { label: '商业', color: 'text-yellow-400', border: 'border-yellow-700/40', bg: 'bg-yellow-950/30', icon: Briefcase },
+  market: { label: '市场', color: 'text-emerald-400', border: 'border-emerald-700/40', bg: 'bg-emerald-950/30', icon: TrendingUp },
 };
 
 function EventPanel({
-  activeEvent, eventDodged, eventProcessedThisTurn, eventLog, currentTurn, shipFood,
+  activeEvent, eventDodged, eventProcessedThisTurn, eventLog, currentTurn, shipFood, stockEventTarget,
   eventTriggeredThisTurn, onDrawEvent, onChooseOption, onApplyResources, onLogEvent, onClearActiveEvent, onClearDodged,
   eventCardResetSignal,
 }: EventPanelProps) {
@@ -132,7 +136,7 @@ function EventPanel({
         res.result.alloyChange ? `合金${res.result.alloyChange > 0 ? '+' : ''}${res.result.alloyChange}` : '',
         res.result.stardustChange ? `星尘${res.result.stardustChange > 0 ? '+' : ''}${res.result.stardustChange}` : '',
       ].filter(Boolean).join(' ');
-      onLogEvent(current.title || '事件', `选择：${path}｜${res.result.message}${delta ? `（${delta}）` : ''}`);
+      onLogEvent(current.title || '事件', `选择：${path}｜${res.result.message}${delta ? `（${delta}）` : ''}${res.result.stockSummary ? `｜${res.result.stockSummary}` : ''}`);
       setResult(shownResult);
       setGoldHalved(goldHalved);
       setChoiceStack([]);
@@ -187,6 +191,16 @@ function EventPanel({
                 <span className="text-xs text-purple-400 font-semibold">后续发展</span>
               </div>
               <p className="text-sm text-purple-200">{result.subMessage}</p>
+            </div>
+          )}
+          {/* 股票事件结算明细（唯一文案出口 = lib/turn/stockEvents 的 summary） */}
+          {result.stockSummary && (
+            <div className="bg-emerald-900/20 border border-emerald-700/30 rounded-lg p-3 mb-3">
+              <div className="flex items-center gap-2 mb-1">
+                <TrendingDown size={14} className="text-emerald-400" />
+                <span className="text-xs text-emerald-400 font-semibold">股票结算</span>
+              </div>
+              <p className="text-sm text-emerald-100">{result.stockSummary}</p>
             </div>
           )}
           {/* 资源变动总结 */}
@@ -270,10 +284,17 @@ function EventPanel({
             )}
           </div>
 
-          {/* 描述 */}
+          {/* 描述（股票事件的 {stock}/{sector}/{count}/{value} 用当前持仓实时替换） */}
           <p className="text-slate-300 text-xs md:text-sm leading-relaxed mb-4 md:mb-6 bg-slate-900/40 rounded-lg p-3 md:p-4">
-            {current.description}
+            {formatStockEventText(current.description, stockEventTarget)}
           </p>
+
+          {/* 市场事件：把"这次会按谁结算"摆在台面上（风险参数必须有 UI 出口） */}
+          {activeEvent?.category === 'market' && stockEventTarget && (
+            <p className="text-[11px] md:text-xs text-emerald-200 bg-emerald-900/20 border border-emerald-700/30 rounded-lg px-3 py-2 mb-4 md:mb-6">
+              {formatStockEventTargetLine(stockEventTarget)}（按当前持仓结算）
+            </p>
+          )}
 
           {/* 事件已处理（切换标签页后result丢失，但gameState标记了已处理） */}
           {eventProcessedThisTurn && !result && (

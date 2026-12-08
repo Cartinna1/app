@@ -138,6 +138,8 @@ export function stateFromSave(d: Record<string, any>): GameState {
     currentShipIndex: d.currentShipIndex || 0,
     ships: (d.ships || []).map((s: Mothership) => ({
       ...s,
+      // 股票停牌（m04 事件写入）：旧档没有该字段 → 空对象 = 从未停牌过（不需要迁移分支、不升版本）
+      stockFreeze: s.stockFreeze || {},
       // galaxy 归一化：先铺一份**完整**默认星图（保留已到达的节点），再覆盖存档里实际存在的字段。
       // 只兜「galaxy 整键缺失」是不够的：老档/改档可能 galaxy 存在却缺 visitedNodes/permaBonuses/titles，
       // 而 shipTurn（到达即探明）与 archaeologyTurn（写称号）是裸读 → 读档即 TypeError 白屏。

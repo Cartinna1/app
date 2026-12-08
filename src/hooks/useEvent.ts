@@ -3,6 +3,8 @@ import type { GameState, GameAction, ChoiceEvent, EventOption, EventOutcome, Res
 import { ALL_EVENTS } from '@/data/choiceEvents';
 import { RESOURCE_EVENTS } from '@/data/resourceEvents';
 import { RELIC_DICE, RELIC_VOID_SAFE } from '@/data/relics';
+import { STOCK_EVENTS, STOCK_EVENT_WEIGHTS } from '@/data/stockEvents';
+import { applyStockEffect, getHoldingsValue } from '@/lib/turn/stockEvents';
 import { famineHalveGold, BANKRUPT_TURNS } from '@/lib/turn/shipTurn';
 import { MOTHERSHIP_ID_HOLY_GLORY } from '@/data/gameData';
 import { pushGoldLog } from '@/lib/turn/goldLog';
@@ -11,6 +13,8 @@ export interface EventResult {
   description: string;
   message: string;
   subMessage?: string;
+  /** 股票事件的结算摘要（扣了多少股 / 罚了多少金币 / 停牌几回合），没有则是 undefined */
+  stockSummary?: string;
   goldChange: number;
   foodChange: number;
   alloyChange: number;
@@ -232,7 +236,19 @@ export function useEvent(
 
       // 先抽取事件
       let event: ChoiceEvent;
-      if (Math.random() < 0.4) {
+      // 股票事件：只在**持仓市值达到门槛**时参与（25% 优先抽，权重见 data/stockEvents）
+      const holdingsValue = getHoldingsValue(ship, gameState.stocks);
+      const stockPool = STOCK_EVENTS.filter((e) => holdingsValue >= (e.requiresHoldingsMin || 0));
+      if (stockPool.length > 0 && Math.random() < 0.25) {
+        const totalWeight = stockPool.reduce((sum, e) => sum + (STOCK_EVENT_WEIGHTS[e.id] || 1), 0);
+        let r = Math.random() * totalWeight;
+        let picked = stockPool[stockPool.length - 1];
+        for (const e of stockPool) {
+          r -= STOCK_EVENT_WEIGHTS[e.id] || 1;
+          if (r <= 0) { picked = e; break; }
+        }
+        event = picked;
+      } else if (Math.random() < 0.4) {
         const categories = ['combat', 'opportunity', 'disaster', 'social', 'mystery', 'business'];
         const cat = categories[Math.floor(Math.random() * categories.length)];
         const pool = ALL_EVENTS.filter((e) => e.category === cat);
@@ -297,6 +313,32 @@ export function useEvent(
       if (processed.res.setBonus) newAcc.setBonus = processed.res.setBonus;
       if (processed.res.allianceRounds) newAcc.allianceRounds = (newAcc.allianceRounds || 0) + (processed.res.allianceRounds || 0);
 
+      // 股票事件：结算持仓改动（唯一入口 lib/turn/stockEvents.applyStockEffect）。
+      // ⚠ 摘要同步算一次给结果卡用；实际落库在 updater 里按 **prev** 重算（两者输入相同，数值一致）。
+      let stockSummary: string | undefined;
+      const stockEffect = outcome.stockEffect;
+      if (stockEffect) {
+        const preview = applyStockEffect(ship, gameState.stocks, stockEffect, gameState.turn);
+        stockSummary = preview.summary;
+        if (preview.changed) {
+          dispatch({
+            type: 'FUNCTIONAL_UPDATE',
+            updater: (prev) => {
+              const targetShip = prev.ships[shipIndex];
+              if (!targetShip) return prev;
+              const applied = applyStockEffect(targetShip, prev.stocks, stockEffect, prev.turn);
+              if (!applied.changed) return prev;
+              // 罚金 / 折价卖出会动金币：按"先改钱、后记账"补一条流水（pushGoldLog 读当前金币当余额）
+              const goldDelta = applied.ship.gold - targetShip.gold;
+              if (goldDelta !== 0) pushGoldLog(applied.ship, prev.turn, goldDelta, '股票事件结算');
+              const ships = [...prev.ships];
+              ships[shipIndex] = applied.ship;
+              return { ...prev, ships };
+            },
+          });
+        }
+      }
+
       // 如果有二级选择，返回 subChoice
       if (outcome.subChoice) {
         return {
@@ -313,6 +355,7 @@ export function useEvent(
           description: processed.description,
           message: processed.message,
           subMessage: processed.subMessage,
+          stockSummary,
           goldChange: newAcc.goldChange || 0,
           foodChange: newAcc.foodChange || 0,
           alloyChange: newAcc.alloyChange || 0,

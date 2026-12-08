@@ -56,6 +56,7 @@ import HangarTab from './hangar/HangarTab';
 import { computeColonyEconomy, getBuildingSourceBreakdown } from '@/lib/colony/economy';
 import { computeCrewFoodCost, famineHalveGold } from '@/lib/turn/shipTurn';
 import { getNextTurnHints } from '@/lib/turn/nextTurnHints';
+import { describeStockEventTarget } from '@/lib/turn/stockEvents';
 import { endTurnView } from '@/lib/battle/expedition';
 import { MATERIAL_NAME_MAP } from '@/data/materialNames';
 import ErrorBoundary from './ErrorBoundary';
@@ -717,6 +718,7 @@ export default function GameScreen({
               eventProcessedThisTurn={currentShip?.eventProcessedThisTurn || false}
               eventLog={gameState.eventLog}
               shipFood={currentShip?.food ?? 0}
+              stockEventTarget={currentShip && activeEvent ? describeStockEventTarget(currentShip, gameState.stocks, activeEvent) : null}
               currentTurn={gameState.turn}
               eventTriggeredThisTurn={currentShip?.eventTriggeredThisTurn || false}
               onDrawEvent={onDrawEvent}

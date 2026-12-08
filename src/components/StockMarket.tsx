@@ -4,6 +4,7 @@ import { getStockFeeMult, getStockSellFeeMult } from '@/data/gameData';
 import { isStockCooling, getStockCooldownHint } from '@/hooks/useStock';
 import { getStockDelistRisk, type StockDelistRiskLevel } from '@/lib/turn/nextTurnHints';
 import { STOCK_DELIST, getStockDayChange, getStockTradingBlock, isStockMarketClosed, nextStockOpenTurn } from '@/lib/turn/priceFluctuation';
+import { getStockFreezeBlock, getStockFreezeRemaining } from '@/lib/turn/stockEvents';
 import StockPriceChart from './StockPriceChart';
 import { TrendingUp, TrendingDown, Search, Clock, ArrowLeft } from 'lucide-react';
 
@@ -129,6 +130,16 @@ function StockMarket({ stocks, ship, shipIndex, currentTurn, onBuy, onSell }: St
       setTimeout(() => setMessage(''), 5000);
       return;
     }
+    // 停牌：不能卖出（暂停交易只锁卖，买入不受影响）
+    if (tradeMode === 'sell') {
+      const freeze = getStockFreezeBlock(ship, selectedStock.id, currentTurn, selectedStock.name);
+      if (freeze) {
+        setMessage(freeze);
+        setMessageType('error');
+        setTimeout(() => setMessage(''), 5000);
+        return;
+      }
+    }
     if (tradeMode === 'buy') {
       const totalCost = Math.round(selectedStock.currentPrice * tradeQty * feeMult);
       if (ship.gold < totalCost) {
@@ -203,6 +214,7 @@ function StockMarket({ stocks, ship, shipIndex, currentTurn, onBuy, onSell }: St
             ship={ship}
             shipIndex={shipIndex}
             currentTurn={currentTurn}
+            freezeBlock={getStockFreezeBlock(ship, mobileTradeStock.id, currentTurn, mobileTradeStock.name)}
             onBuy={onBuy}
             onSell={onSell}
           />
@@ -278,6 +290,11 @@ function StockMarket({ stocks, ship, shipIndex, currentTurn, onBuy, onSell }: St
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="font-medium text-slate-200">{stock.name}</span>
                           <DelistBadge stock={stock} />
+                          {getStockFreezeRemaining(ship, stock.id, currentTurn) > 0 && (
+                            <span className="inline-block align-middle flex-shrink-0 text-[10px] px-1.5 py-0.5 rounded border bg-orange-900/30 text-orange-300 border-orange-700/40">
+                              停牌 {getStockFreezeRemaining(ship, stock.id, currentTurn)} 回合
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className="px-3 py-2">
@@ -339,6 +356,11 @@ function StockMarket({ stocks, ship, shipIndex, currentTurn, onBuy, onSell }: St
                       <span className="font-medium text-slate-200 text-sm truncate">{stock.name}</span>
                       <span className={`flex-shrink-0 text-[10px] px-1.5 py-0.5 rounded border ${sectorColor}`}>{stock.sector}</span>
                       <DelistBadge stock={stock} />
+                      {getStockFreezeRemaining(ship, stock.id, currentTurn) > 0 && (
+                        <span className="flex-shrink-0 text-[10px] px-1.5 py-0.5 rounded border bg-orange-900/30 text-orange-300 border-orange-700/40">
+                          停牌 {getStockFreezeRemaining(ship, stock.id, currentTurn)} 回合
+                        </span>
+                      )}
                     </div>
                     <div className="flex items-center gap-3 text-xs">
                       <span className="font-mono text-slate-200">{stock.currentPrice}</span>
@@ -377,6 +399,7 @@ function StockMarket({ stocks, ship, shipIndex, currentTurn, onBuy, onSell }: St
               costs={costs}
               buyTurns={buyTurns}
               currentTurn={currentTurn}
+              freezeBlock={getStockFreezeBlock(ship, selectedStock.id, currentTurn, selectedStock.name)}
               getCooldownStatus={getCooldownStatus}
               setTradeMode={setTradeMode}
               setTradeQty={setTradeQty}
@@ -401,6 +424,7 @@ function MobileTradePanel({
   ship,
   shipIndex,
   currentTurn,
+  freezeBlock,
   onBuy,
   onSell,
 }: {
@@ -408,6 +432,8 @@ function MobileTradePanel({
   ship: Mothership;
   shipIndex: number;
   currentTurn: number;
+  /** 停牌原因（null = 可卖）；与 useStock 结算守卫同源 */
+  freezeBlock: string | null;
   onBuy: (shipIndex: number, stockId: string, qty: number) => { error: string | null };
   onSell: (shipIndex: number, stockId: string, qty: number) => { error: string | null; profit?: number; profitRate?: number };
 }) {
@@ -426,6 +452,13 @@ function MobileTradePanel({
   const handleTrade = () => {
     if (tradeQty <= 0) return;
     setMessage('');
+    // 停牌：不能卖出（买入不受影响，价格本来就不动）
+    if (tradeMode === 'sell' && freezeBlock) {
+      setMessage(freezeBlock);
+      setMessageType('error');
+      setTimeout(() => setMessage(''), 5000);
+      return;
+    }
     if (tradeMode === 'buy') {
       const totalCost = Math.round(stock.currentPrice * tradeQty * feeMult);
       if (ship.gold < totalCost) {
@@ -476,6 +509,10 @@ function MobileTradePanel({
 
       {delistNotice && (
         <p className="text-xs text-red-300 bg-red-950/40 border border-red-900/60 rounded-lg p-2 mb-4">{delistNotice}</p>
+      )}
+
+      {freezeBlock && (
+        <p className="text-xs text-orange-300 bg-orange-950/40 border border-orange-900/60 rounded-lg p-2 mb-4">{freezeBlock}</p>
       )}
 
       {/* 持仓信息 */}
@@ -535,11 +572,14 @@ function MobileTradePanel({
 
           <button
             onClick={handleTrade}
+            disabled={tradeMode === 'sell' && !!freezeBlock}
             className={`w-full py-3 rounded-lg font-bold transition-colors ${
-              tradeMode === 'buy' ? 'bg-cyan-600 hover:bg-cyan-500 text-white' : 'bg-red-600 hover:bg-red-500 text-white'
+              tradeMode === 'sell' && freezeBlock
+                ? 'bg-slate-700 text-slate-500 cursor-not-allowed'
+                : tradeMode === 'buy' ? 'bg-cyan-600 hover:bg-cyan-500 text-white' : 'bg-red-600 hover:bg-red-500 text-white'
             }`}
           >
-            {`${tradeMode === 'buy' ? '买入' : '卖出'} ${tradeQty} 股`}
+            {tradeMode === 'sell' && freezeBlock ? '停牌中不能卖出' : `${tradeMode === 'buy' ? '买入' : '卖出'} ${tradeQty} 股`}
           </button>
         </>
       ))}
@@ -564,6 +604,7 @@ function TradeDetailPanel({
   costs,
   buyTurns,
   currentTurn,
+  freezeBlock,
   getCooldownStatus,
   setTradeMode,
   setTradeQty,
@@ -580,6 +621,8 @@ function TradeDetailPanel({
   costs: Record<string, number>;
   buyTurns: Record<string, number>;
   currentTurn: number;
+  /** 停牌原因（null = 可卖） */
+  freezeBlock: string | null;
   getCooldownStatus: (stockId: string) => { cooling: boolean; buyTurn?: number };
   setTradeMode: (mode: 'buy' | 'sell') => void;
   setTradeQty: (qty: number) => void;
@@ -610,6 +653,9 @@ function TradeDetailPanel({
       </div>
       {delistNotice && (
         <p className="text-xs text-red-300 bg-red-950/40 border border-red-900/60 rounded-lg p-2 mb-3">{delistNotice}</p>
+      )}
+      {freezeBlock && (
+        <p className="text-xs text-orange-300 bg-orange-950/40 border border-orange-900/60 rounded-lg p-2 mb-3">{freezeBlock}</p>
       )}
       <div className="flex justify-between text-sm mb-3">
         <span className="text-slate-400">手续费</span>
@@ -677,11 +723,14 @@ function TradeDetailPanel({
 
           <button
             onClick={handleTrade}
+            disabled={tradeMode === 'sell' && !!freezeBlock}
             className={`w-full py-2.5 rounded-lg font-bold transition-colors ${
-              tradeMode === 'buy' ? 'bg-cyan-600 hover:bg-cyan-500 text-white' : 'bg-red-600 hover:bg-red-500 text-white'
+              tradeMode === 'sell' && freezeBlock
+                ? 'bg-slate-700 text-slate-500 cursor-not-allowed'
+                : tradeMode === 'buy' ? 'bg-cyan-600 hover:bg-cyan-500 text-white' : 'bg-red-600 hover:bg-red-500 text-white'
             }`}
           >
-            {`${tradeMode === 'buy' ? '买入' : '卖出'} ${tradeQty} 股`}
+            {tradeMode === 'sell' && freezeBlock ? '停牌中不能卖出' : `${tradeMode === 'buy' ? '买入' : '卖出'} ${tradeQty} 股`}
           </button>
         </>
       ))}
