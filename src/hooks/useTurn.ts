@@ -45,9 +45,11 @@ export function useTurn(
   >,
   autoSave: () => void
 ) {
-  // 价格波动 —— 四因子模型 + 情报兑现
-  const fluctuatePrices = useCallback(() => {
-    dispatch({ type: 'FUNCTIONAL_UPDATE', updater: computePriceFluctuation });
+  // 价格波动 —— 股票多因子 + 原料/产品独立波动 + 休市（尾数 3/4/7/8 不结算股价）
+  // ⚠ 必须由调用方传「正在结束的回合」：本函数在回合已经 +1 之后才派发，
+  //   updater 里读到的 prev.turn 已经是下一回合，靠它倒推会差一拍（休市判定会整体错位）。
+  const fluctuatePrices = useCallback((fromTurn: number) => {
+    dispatch({ type: 'FUNCTIONAL_UPDATE', updater: (prev) => computePriceFluctuation(prev, fromTurn) });
   }, [dispatch]);
 
   // ⚠ 读状态一律走这个 ref（每次渲染刷新）：**这是本次故障的结构性修复**。
@@ -249,7 +251,7 @@ export function useTurn(
       },
     });
 
-    fluctuatePrices();
+    fluctuatePrices(cur.turn);
     setTimeout(() => autoSave(), 100);
     // ⚠ 依赖里同时保留 `gameState`：真正保证"读到最新状态"的是上面的 `stateRef`（结构性），
     //   而这一项把"本函数依赖当前状态"写成**显式契约** —— 万一有人把某处改回直接读参数，

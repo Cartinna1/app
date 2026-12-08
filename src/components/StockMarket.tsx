@@ -3,7 +3,7 @@ import type { Stock, Mothership } from '@/types/game';
 import { getStockFeeMult, getStockSellFeeMult } from '@/data/gameData';
 import { isStockCooling, getStockCooldownHint } from '@/hooks/useStock';
 import { getStockDelistRisk, type StockDelistRiskLevel } from '@/lib/turn/nextTurnHints';
-import { STOCK_DELIST } from '@/lib/turn/priceFluctuation';
+import { STOCK_DELIST, getStockDayChange, getStockTradingBlock, isStockMarketClosed, nextStockOpenTurn } from '@/lib/turn/priceFluctuation';
 import StockPriceChart from './StockPriceChart';
 import { TrendingUp, TrendingDown, Search, Clock, ArrowLeft } from 'lucide-react';
 
@@ -115,9 +115,20 @@ function StockMarket({ stocks, ship, shipIndex, currentTurn, onBuy, onSell }: St
     return result;
   }, [stocks, activeSector, search, holdings]);
 
+  // 休市（回合尾数 3/4/7/8）：不能买卖、股价不变。判据唯一真值在 lib/turn/priceFluctuation
+  const marketClosed = isStockMarketClosed(currentTurn);
+  const tradeBlock = getStockTradingBlock(currentTurn);
+
   const handleTrade = () => {
     if (!selectedStock || tradeQty <= 0) return;
     setMessage('');
+    // 休市日拦截（按钮本身不渲染，这里是同步兜底 + 明确原因）
+    if (tradeBlock) {
+      setMessage(tradeBlock);
+      setMessageType('error');
+      setTimeout(() => setMessage(''), 5000);
+      return;
+    }
     if (tradeMode === 'buy') {
       const totalCost = Math.round(selectedStock.currentPrice * tradeQty * feeMult);
       if (ship.gold < totalCost) {
@@ -161,7 +172,22 @@ function StockMarket({ stocks, ship, shipIndex, currentTurn, onBuy, onSell }: St
 
   return (
     <div>
-      <h2 className="text-xl md:text-2xl font-bold text-white mb-3 md:mb-4">银河股票交易所</h2>
+      <div className="flex items-center gap-2 mb-1 flex-wrap">
+        <h2 className="text-xl md:text-2xl font-bold text-white">银河股票交易所</h2>
+        <span className={`text-[10px] md:text-xs px-2 py-0.5 rounded border font-bold ${
+          marketClosed
+            ? 'bg-slate-700/60 text-slate-300 border-slate-600'
+            : 'bg-cyan-600/20 text-cyan-300 border-cyan-500/40'
+        }`}>
+          {marketClosed ? '休市' : '开市'}
+        </span>
+      </div>
+      <p className="text-[11px] md:text-xs text-slate-500 mb-3 md:mb-4">
+        休市日 = 回合尾数 3 / 4 / 7 / 8：不交易、股价不变。
+        {marketClosed
+          ? `本回合休市，第 ${nextStockOpenTurn(currentTurn)} 回合开市。`
+          : '本回合结束会结算股价。'}
+      </p>
 
       {/* ========== 移动端：全屏交易面板 ========== */}
       {mobileTradeStock && (
@@ -235,8 +261,7 @@ function StockMarket({ stocks, ship, shipIndex, currentTurn, onBuy, onSell }: St
               </thead>
               <tbody>
                 {filteredStocks.map((stock) => {
-                  const prevPrice = stock.prices[stock.prices.length - 2] || stock.currentPrice;
-                  const change = ((stock.currentPrice - prevPrice) / prevPrice) * 100;
+                  const dayChange = getStockDayChange(stock, currentTurn);
                   const hold = holdings[stock.id] || 0;
                   const isSelected = selectedStock?.id === stock.id;
                   const cd = getCooldownStatus(stock.id);
@@ -260,10 +285,14 @@ function StockMarket({ stocks, ship, shipIndex, currentTurn, onBuy, onSell }: St
                       </td>
                       <td className="px-3 py-2 text-right font-mono text-slate-200">{stock.currentPrice}</td>
                       <td className="px-3 py-2 text-right">
-                        <span className={`inline-flex items-center gap-1 text-sm ${change >= 0 ? 'text-cyan-400' : 'text-red-400'}`}>
-                          {change >= 0 ? <TrendingUp size={14} /> : <TrendingDown size={14} />}
-                          {change >= 0 ? '+' : ''}{change.toFixed(1)}%
-                        </span>
+                        {dayChange.closed ? (
+                          <span className="text-[10px] text-slate-500">休市</span>
+                        ) : (
+                          <span className={`inline-flex items-center gap-1 text-sm ${dayChange.pct >= 0 ? 'text-cyan-400' : 'text-red-400'}`}>
+                            {dayChange.pct >= 0 ? <TrendingUp size={14} /> : <TrendingDown size={14} />}
+                            {dayChange.pct >= 0 ? '+' : ''}{dayChange.pct.toFixed(1)}%
+                          </span>
+                        )}
                       </td>
                       <td className="px-3 py-2 text-right font-mono">
                         {hold > 0 ? <span className="text-yellow-400">{hold}</span> : <span className="text-slate-600">-</span>}
@@ -292,8 +321,7 @@ function StockMarket({ stocks, ship, shipIndex, currentTurn, onBuy, onSell }: St
           {/* ===== 移动端：卡片列表 ===== */}
           <div className="md:hidden space-y-2">
             {filteredStocks.map((stock) => {
-              const prevPrice = stock.prices[stock.prices.length - 2] || stock.currentPrice;
-              const change = ((stock.currentPrice - prevPrice) / prevPrice) * 100;
+              const dayChange = getStockDayChange(stock, currentTurn);
               const hold = holdings[stock.id] || 0;
               const cd = getCooldownStatus(stock.id);
               const sectorColor = SECTOR_COLORS[stock.sector] || 'bg-slate-800 text-slate-400 border-slate-700';
@@ -314,10 +342,14 @@ function StockMarket({ stocks, ship, shipIndex, currentTurn, onBuy, onSell }: St
                     </div>
                     <div className="flex items-center gap-3 text-xs">
                       <span className="font-mono text-slate-200">{stock.currentPrice}</span>
-                      <span className={`inline-flex items-center gap-0.5 ${change >= 0 ? 'text-cyan-400' : 'text-red-400'}`}>
-                        {change >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
-                        {change >= 0 ? '+' : ''}{change.toFixed(1)}%
-                      </span>
+                      {dayChange.closed ? (
+                        <span className="text-slate-500">休市</span>
+                      ) : (
+                        <span className={`inline-flex items-center gap-0.5 ${dayChange.pct >= 0 ? 'text-cyan-400' : 'text-red-400'}`}>
+                          {dayChange.pct >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
+                          {dayChange.pct >= 0 ? '+' : ''}{dayChange.pct.toFixed(1)}%
+                        </span>
+                      )}
                       {hold > 0 && <span className="text-yellow-400">持仓 {hold}</span>}
                       {cd.cooling && <span className="text-orange-400 flex items-center gap-0.5"><Clock size={10} />冷却</span>}
                     </div>
@@ -422,6 +454,8 @@ function MobileTradePanel({
 
   const sectorColor = SECTOR_COLORS[stock.sector] || 'bg-slate-800 text-slate-400 border-slate-700';
   const delistNotice = delistNoticeOf(stock);
+  // 休市日不渲染买卖入口（动作层另有 getStockTradingBlock 兜底，两处同源）
+  const tradeBlock = getStockTradingBlock(currentTurn);
 
   return (
     <div>
@@ -466,7 +500,13 @@ function MobileTradePanel({
       </div>
 
       {/* 已退市：不给买入/卖出入口（动作层另有拦截，界面也不该还提供） */}
-      {!stock.delisted && (
+      {!stock.delisted && (tradeBlock ? (
+        <div className="rounded-lg border border-slate-700 bg-slate-800/60 p-3 text-xs text-slate-400">
+          <p className="text-sm font-bold text-slate-300 mb-1">休市 · 暂停买卖</p>
+          <p>{tradeBlock}</p>
+          <p className="mt-1 text-slate-500">休市日股价不变；开市后按当时的报价交易。</p>
+        </div>
+      ) : (
         <>
           {/* 买卖切换 */}
           <div className="flex mb-3 bg-slate-800 rounded-lg p-1">
@@ -502,7 +542,7 @@ function MobileTradePanel({
             {`${tradeMode === 'buy' ? '买入' : '卖出'} ${tradeQty} 股`}
           </button>
         </>
-      )}
+      ))}
 
       {message && (
         <p className={`mt-3 text-sm text-center ${
@@ -550,6 +590,8 @@ function TradeDetailPanel({
   const sectorColor = SECTOR_COLORS[stock.sector] || 'bg-slate-800 text-slate-400 border-slate-700';
   const cd = getCooldownStatus(stock.id);
   const delistNotice = delistNoticeOf(stock);
+  // 休市日不渲染买卖入口（动作层另有 getStockTradingBlock 兜底，两处同源）
+  const tradeBlock = getStockTradingBlock(currentTurn);
 
   return (
     <div className="bg-slate-900/60 border border-slate-700 rounded-xl p-4">
@@ -602,7 +644,13 @@ function TradeDetailPanel({
       </div>
 
       {/* 已退市：不给买入/卖出入口（动作层另有拦截，界面也不该还提供） */}
-      {!stock.delisted && (
+      {!stock.delisted && (tradeBlock ? (
+        <div className="rounded-lg border border-slate-700 bg-slate-800/60 p-3 text-xs text-slate-400">
+          <p className="text-sm font-bold text-slate-300 mb-1">休市 · 暂停买卖</p>
+          <p>{tradeBlock}</p>
+          <p className="mt-1 text-slate-500">休市日股价不变；开市后按当时的报价交易。</p>
+        </div>
+      ) : (
         <>
           <div className="flex mb-3 bg-slate-800 rounded-lg p-1">
             <button onClick={() => setTradeMode('buy')} className={`flex-1 py-1.5 text-sm font-bold rounded transition-colors ${tradeMode === 'buy' ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-slate-200'}`}>买入</button>
@@ -636,7 +684,7 @@ function TradeDetailPanel({
             {`${tradeMode === 'buy' ? '买入' : '卖出'} ${tradeQty} 股`}
           </button>
         </>
-      )}
+      ))}
 
       {message && (
         <p className={`mt-2 text-sm text-center ${messageType === 'error' ? 'text-red-400' : messageType === 'profit' ? 'text-cyan-400' : messageType === 'loss' ? 'text-red-400' : 'text-green-400'}`}>{message}</p>

@@ -35,7 +35,7 @@ import { getArchaeologySite } from '@/data/galaxy/archaeology';
 import { getPermaBonusValue } from '@/data/galaxy/permaBonuses';
 import { FACTIONS } from '@/data/factions';
 import { raidHintLines } from '@/lib/battle/raid';
-import { STOCK_DELIST } from '@/lib/turn/priceFluctuation';
+import { STOCK_DELIST, isStockMarketClosed } from '@/lib/turn/priceFluctuation';
 // 星产与开采（M1-C）：矿点警报只读 mining 的数据 + 常量，判定与文案不在这里重写
 import { ALL_PLANET_GOOD_IDS, getPlanetGood, getStockCap } from '@/data/planetGoods';
 import { GALAXY_NODE_MAP } from '@/data/galaxy/nodes';
@@ -391,6 +391,17 @@ export function getNextTurnHints(state: GameState, ctx: NextTurnHintContext = {}
   }
 
   // ==================== C. 信息级：进度播报 ====================
+
+  // C0 下回合股市休市（尾数 3/4/7/8）—— 只提示不拦：休市日不能买卖、股价不结算。
+  //    判据唯一真值 = isStockMarketClosed（与 priceFluctuation / StockMarket 同源）。
+  if (isStockMarketClosed(state.turn + 1)) {
+    const frozenAtBoundary = isStockMarketClosed(state.turn);
+    out.push({
+      id: 'stock_market_closed',
+      severity: 'info',
+      text: `下回合（第 ${state.turn + 1} 回合）股市休市：暂停买卖${frozenAtBoundary ? '，且本回合结束股价不变' : '，今天仍可交易'}`,
+    });
+  }
 
   // C1 生产下回合完成
   const finishing = ship.productionQueue.filter((t) => t.remainingTurns <= 1);

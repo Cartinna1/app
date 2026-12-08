@@ -1,10 +1,13 @@
 // ==================== 价格波动（纯逻辑，从 useTurn 抽离） ====================
-// 股票四因子（基础随机 + 均值回归 + 动量 + 板块联动 + 供需）；computePriceFluctuation
+// 股票多因子（基础随机 + 均值回归 + 动量 + 板块联动 + 供需）；computePriceFluctuation
 // 直接作为 FUNCTIONAL_UPDATE 的 updater。
+// ⚠ **股票有休市**（回合尾数 3/4/7/8）：休市日整块冻结（不结算、不掷退市骰、不能买卖），
+//   判据唯一真值 = isStockMarketClosed；原料与产品不受影响。
+// ⚠ 「供需」因子当前恒为 0（死代码），原因与修复前提见 calculateDemandEffect 上方注释。
 // ⚠ 事件系统不参与市场价格：历史上的"情报"（事件发放 → 下回合定向偏移）已彻底移除，
 //   新增的市场影响一律走独立的态势/消息面机制（见本文件股票因子的接入点），勿再从事件回接。
 
-import type { GameState, Mothership, Stock } from '@/types/game';
+import type { GameState, Mothership, Product, RawMaterial, Stock } from '@/types/game';
 import { MAT_MAX_UP, PRODUCT_PRICE_LIMITS, EVENT_LOG_LIMIT, createStockRefill } from '@/data/gameData';
 import { getStockRefill } from '@/data/stockRefills';
 import { pushGoldLog } from './goldLog';
@@ -32,7 +35,52 @@ export const STOCK_DELIST = {
 // 板块列表（用于生成板块风气）
 const SECTORS = ['能源', '科技', '军工', '生物', '医疗', '金融', '资源', '科研教育', '基建设施', '娱乐服务'];
 
+// ==================== 休市（唯一真值） ====================
+/** 休市判据：**第 fromTurn 回合结束、进入下一回合**时，股票不结算。
+ *  尾数 3 / 4 / 7 / 8 = 休市（10 回合一轮：开 1/2 → 停 3/4 → 开 5/6 → 停 7/8 → 开 9/0）。
+ *  ⚠ 休市日同时**禁止买卖**（`getStockTradingBlock`）；原料与产品**不**休市（它们不是股票）。 */
+export const STOCK_MARKET_CLOSED_REMAINDERS: readonly number[] = [3, 4, 7, 8];
+
+/** 第 fromTurn 回合结束 → 下一回合，股票是否休市（不结算、不掷退市骰）。 */
+export function isStockMarketClosed(fromTurn: number): boolean {
+  const digit = ((Math.trunc(fromTurn) % 10) + 10) % 10;
+  return STOCK_MARKET_CLOSED_REMAINDERS.includes(digit);
+}
+
+/** 从 turn 起（含）第一个**开市日**：当天可以交易，且当天结束时股价会结算。
+ *  休市日对应的 `nextStockOpenTurn` 就是"第 N 回合开市"那句文案的唯一来源。 */
+export function nextStockOpenTurn(turn: number): number {
+  let t = Math.max(1, Math.trunc(turn));
+  while (isStockMarketClosed(t)) t += 1;
+  return t;
+}
+
+/** 一次结算的口径 —— 股票列表「涨跌」列的**唯一真值**（桌面表格与手机卡片共用）。
+ *  `closed: true` = 上一次结算因休市没跑，UI 应显示「休市」而不是把上一次的涨跌幅再摆一遍。 */
+export interface StockDayChange {
+  closed: boolean;
+  pct: number;
+}
+
+export function getStockDayChange(stock: Stock, turn: number): StockDayChange {
+  if (isStockMarketClosed(turn - 1)) return { closed: true, pct: 0 };
+  const prevPrice = stock.prices[stock.prices.length - 2];
+  if (!prevPrice) return { closed: false, pct: 0 };
+  return { closed: false, pct: ((stock.currentPrice - prevPrice) / prevPrice) * 100 };
+}
+
+/** 休市日禁止交易（买入/卖出动作层的唯一判据）：null = 可交易，否则是给玩家看的中文原因。 */
+export function getStockTradingBlock(turn: number): string | null {
+  if (!isStockMarketClosed(turn)) return null;
+  return `休市日暂停买卖（回合尾数 ${STOCK_MARKET_CLOSED_REMAINDERS.join(' / ')}），第 ${nextStockOpenTurn(turn)} 回合开市`;
+}
+
 // 供需影响计算（简化版：统计本回合净买入量）
+// ⚠ **本因子当前恒为 0，是死代码，不要"顺手修"**：买卖记账写的是点击那一刻的回合 N，
+//   而本函数是在回合 +1 之后才跑的（prev.turn = N+1），`buyTurn === currentTurn` 永远不成立。
+//   更麻烦的是即使回合对上，买入侧加的是 `stockHoldings`（买入后的**总持仓**）而不是当回合买入量，
+//   且没有上限：100 股就 +2%、1000 股 +20% —— 一修就成"大额买入→次日卖出"的印钞机。
+//   要启用必须另做：记录当回合买入数量 + 单回合效应上限 + 只作用于下一开盘日。见 AGENTS 股票段。
 function calculateDemandEffect(ships: Mothership[], stockId: string, currentTurn: number): number {
   const CIRCULATION_BASE = 100; // 虚拟基准流通量
   const DEMAND_COEFF = 0.02; // 每100股净买入推价2%
@@ -54,8 +102,78 @@ function calculateDemandEffect(ships: Mothership[], stockId: string, currentTurn
   return (netBuy / CIRCULATION_BASE) * DEMAND_COEFF;
 }
 
-/** 价格波动 updater：股票多因子模型 */
-export function computePriceFluctuation(prev: GameState): GameState {
+/** 原料价格波动（每回合完全独立、直接基于基准价计算）——**不受股票休市影响**。
+ *  从 computePriceFluctuation 逐字搬出，只把 `prev.materials` 改成入参。 */
+function fluctuateMaterials(prevMaterials: RawMaterial[]): RawMaterial[] {
+  // 例：基准500，涨→随机147%→500×1.147=573.5；跌→随机10%→500×0.9=450
+  const MAT_MAX_DOWN = 0.15;
+  return prevMaterials.map((m) => {
+    const base = m.basePrice;
+    const maxUp = MAT_MAX_UP[m.id] || 2.0;
+
+    let multiplier: number;
+    if (Math.random() < 0.5) {
+      // 50%概率跌：基准价 × (1 - 随机0%~15%)
+      multiplier = 1 - Math.random() * MAT_MAX_DOWN;
+    } else {
+      // 50%概率涨：基准价 × (1 + 随机0%~maxUp%)
+      multiplier = 1 + Math.random() * maxUp;
+    }
+
+    let newPrice = Math.round(base * multiplier);
+
+    // 上下限保护
+    const upperLimit = Math.round(base * (1 + maxUp));
+    const lowerLimit = Math.round(base * (1 - MAT_MAX_DOWN));
+    newPrice = Math.max(lowerLimit, Math.min(upperLimit, newPrice));
+    newPrice = Math.max(10, newPrice);
+    return { ...m, prices: [...m.prices, newPrice].slice(-30), currentPrice: newPrice };
+  });
+}
+
+/** 产品售价波动（每回合完全独立、直接基于基准价计算）——**不受股票休市影响**。
+ *  从 computePriceFluctuation 逐字搬出，只把 `prev.products` 改成入参。 */
+function fluctuateProducts(prevProducts: Product[]): Product[] {
+  // 例：基准1000，涨→随机20%→1000×1.2=1200；跌→随机15%→1000×0.85=850
+  return prevProducts.map((p) => {
+    const base = p.baseSellPrice;
+    const limits = PRODUCT_PRICE_LIMITS[p.id] || { maxUp: 0.20, maxDown: 0.15 };
+
+    let multiplier: number;
+    if (Math.random() < 0.5) {
+      // 50%概率跌：基准价 × (1 - 随机0%~maxDown%)
+      multiplier = 1 - Math.random() * limits.maxDown;
+    } else {
+      // 50%概率涨：基准价 × (1 + 随机0%~maxUp%)
+      multiplier = 1 + Math.random() * limits.maxUp;
+    }
+
+    let newPrice = Math.round(base * multiplier);
+
+    // 上下限保护
+    const upperLimit = Math.round(base * (1 + limits.maxUp));
+    const lowerLimit = Math.round(base * (1 - limits.maxDown));
+    newPrice = Math.max(lowerLimit, Math.min(upperLimit, newPrice));
+    newPrice = Math.max(10, newPrice);
+    return { ...p, sellPrices: [...p.sellPrices, newPrice], currentSellPrice: newPrice };
+  });
+}
+
+/** 价格波动 updater：股票多因子模型 + 原料/产品独立波动。
+ *  `fromTurn` = **正在结束的那一回合**（由 `useTurn.fluctuatePrices` 显式传入）。
+ *  ⚠ 本函数是在回合已经 +1 之后才派发的，所以里面的 `prev.turn` 是 N+1：
+ *    判休市**只能用入参 fromTurn**，不要拿 prev.turn 判、更不要写 `prev.turn - 1` 去猜。 */
+export function computePriceFluctuation(prev: GameState, fromTurn: number): GameState {
+  // 原料 / 产品：每回合独立波动，**与股票休市无关**（它们不是股票；交易与生产都依赖它们）
+  const materials = fluctuateMaterials(prev.materials);
+  const products = fluctuateProducts(prev.products);
+
+  // 休市：股票整块冻结 —— 价格、走势、退市骰、清算、重整/补位、事件记录全部不动，
+  // 只带回原料与产品的新价格（船的持仓、金币流水也保持不变）。
+  if (isStockMarketClosed(fromTurn)) {
+    return { ...prev, materials, products };
+  }
+
   // 1. 先计算板块风气（每回合一次性生成，同板块共享）
   const sectorBiases: Record<string, number> = {};
   SECTORS.forEach((sector) => {
@@ -161,56 +279,8 @@ export function computePriceFluctuation(prev: GameState): GameState {
     stocks = nextStocks;
   }
 
-  // 3. 原料波动：每回合价格完全独立，直接基于基准价计算
-  // 例：基准500，涨→随机147%→500×1.147=573.5；跌→随机10%→500×0.9=450
-  const MAT_MAX_DOWN = 0.15;
-  const materials = prev.materials.map((m) => {
-    const base = m.basePrice;
-    const maxUp = MAT_MAX_UP[m.id] || 2.0;
-
-    let multiplier: number;
-    if (Math.random() < 0.5) {
-      // 50%概率跌：基准价 × (1 - 随机0%~15%)
-      multiplier = 1 - Math.random() * MAT_MAX_DOWN;
-    } else {
-      // 50%概率涨：基准价 × (1 + 随机0%~maxUp%)
-      multiplier = 1 + Math.random() * maxUp;
-    }
-
-    let newPrice = Math.round(base * multiplier);
-
-    // 上下限保护
-    const upperLimit = Math.round(base * (1 + maxUp));
-    const lowerLimit = Math.round(base * (1 - MAT_MAX_DOWN));
-    newPrice = Math.max(lowerLimit, Math.min(upperLimit, newPrice));
-    newPrice = Math.max(10, newPrice);
-    return { ...m, prices: [...m.prices, newPrice].slice(-30), currentPrice: newPrice };
-  });
-
-  // 4. 产品波动：每回合价格完全独立，直接基于基准价计算
-  // 例：基准1000，涨→随机20%→1000×1.2=1200；跌→随机15%→1000×0.85=850
-  const products = prev.products.map((p) => {
-    const base = p.baseSellPrice;
-    const limits = PRODUCT_PRICE_LIMITS[p.id] || { maxUp: 0.20, maxDown: 0.15 };
-
-    let multiplier: number;
-    if (Math.random() < 0.5) {
-      // 50%概率跌：基准价 × (1 - 随机0%~maxDown%)
-      multiplier = 1 - Math.random() * limits.maxDown;
-    } else {
-      // 50%概率涨：基准价 × (1 + 随机0%~maxUp%)
-      multiplier = 1 + Math.random() * limits.maxUp;
-    }
-
-    let newPrice = Math.round(base * multiplier);
-
-    // 上下限保护
-    const upperLimit = Math.round(base * (1 + limits.maxUp));
-    const lowerLimit = Math.round(base * (1 - limits.maxDown));
-    newPrice = Math.max(lowerLimit, Math.min(upperLimit, newPrice));
-    newPrice = Math.max(10, newPrice);
-    return { ...p, sellPrices: [...p.sellPrices, newPrice], currentSellPrice: newPrice };
-  });
+  // 3/4 原料与产品已在函数开头结算（fluctuateMaterials / fluctuateProducts）——
+  //     它们每回合都波动，休市只冻结股票，别把它们塞进上面的早退分支。
 
   return { ...prev, stocks, materials, products, ships, eventLog };
 }

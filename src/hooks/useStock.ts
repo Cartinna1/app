@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import type { GameState } from '@/types/game';
 import { getStockFeeMult, getStockSellFeeMult } from '@/data/gameData';
-import { STOCK_DELIST } from '@/lib/turn/priceFluctuation';
+import { STOCK_DELIST, getStockTradingBlock } from '@/lib/turn/priceFluctuation';
 import { pushGoldLog } from '@/lib/turn/goldLog';
 
 /** 股票 T+1 冷却判定（**唯一真值**）：买入当回合不能卖，`买入回合 + 1` 起可卖。
@@ -27,6 +27,10 @@ export function useStock(
       dispatch({
         type: 'FUNCTIONAL_UPDATE',
         updater: (prev) => {
+          // 休市日禁止交易（唯一判据 getStockTradingBlock，与 StockMarket 的禁用态同源）；
+          // 界面在休市日不渲染买卖入口，这里是动作层的兜底守卫。
+          const blocked = getStockTradingBlock(prev.turn);
+          if (blocked) { result = { error: blocked }; return prev; }
           const ships = [...prev.ships];
           const ship = { ...ships[shipIndex] };
           if (ship.gold <= 0) { result = { error: '金币不足无法买入' }; return prev; }
@@ -66,6 +70,9 @@ export function useStock(
       dispatch({
         type: 'FUNCTIONAL_UPDATE',
         updater: (prev) => {
+          // 休市日禁止交易（同 buyStock：唯一判据 getStockTradingBlock）
+          const blocked = getStockTradingBlock(prev.turn);
+          if (blocked) { result = { error: blocked }; return prev; }
           const ships = [...prev.ships];
           const ship = { ...ships[shipIndex] };
           const bt = ship.stockBuyTurn[stockId];
