@@ -74,7 +74,7 @@ export const MODULE_DEFINITIONS: ModuleDefinition[] = [
   },
   {
     id: MODULE_GRAVITY_ANCHOR,
-    name: '引力锚定器',
+    name: '引力锚定引擎',
     description: '稳定舰队周围的引力场以压缩跃迁路径：跃迁回合 -1（最少1回合）',
     costFood: 0,
     costAlloy: 160,

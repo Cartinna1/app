@@ -16,6 +16,7 @@ import type { PlanetGoodId } from '@/types/mining';
 import {
   ALL_PLANET_GOOD_IDS,
   getPlanetGood,
+  getPlanetGoodIcon,
   getStockCap,
   type PlanetGoodDef,
 } from '@/data/planetGoods';
@@ -37,6 +38,8 @@ export interface MiningRowView {
   nodeId: string;
   goodId: PlanetGoodId;
   goodName: string;
+  /** 星产图标（`getPlanetGoodIcon` 唯一出口；缺图由 UI 回落到色块+首字占位） */
+  iconSrc: string;
   planetName: string;
   /** 状态主文案（如「正常」「停产」） */
   stateLabel: string;
@@ -299,6 +302,7 @@ export function miningOverview(state: GameState): MiningOverviewView {
       nodeId: def.nodeId,
       goodId,
       goodName: def.name,
+      iconSrc: getPlanetGoodIcon(goodId),
       planetName,
       stateLabel,
       detailText,
@@ -356,6 +360,8 @@ export function miningOverview(state: GameState): MiningOverviewView {
 export interface PlanetGoodTradeRow {
   goodId: PlanetGoodId;
   name: string;
+  /** 星产图标（`getPlanetGoodIcon` 唯一出口；缺图由 UI 回落到色块+首字占位） */
+  iconSrc: string;
   unitPrice: number;
   amount: number;
   sellable: number;
@@ -380,6 +386,7 @@ export function planetGoodTradeRows(state: GameState): PlanetGoodTradeRow[] {
     rows.push({
       goodId: id,
       name: def.name,
+      iconSrc: getPlanetGoodIcon(id),
       unitPrice,
       amount,
       sellable: amount,

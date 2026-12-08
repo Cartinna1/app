@@ -12,6 +12,7 @@ import { getGalaxyNode } from '@/data/galaxy/nodes';
 import { getKnownFactionIds, getKnownRelation, getNodeDisplayName } from '@/lib/galaxy/knowledge';
 import { HOSTILE_REP_THRESHOLD } from '@/lib/galaxy/access';
 import { Globe, ShoppingCart, TrendingUp, Compass, Coins, Rocket, BarChart3, Radio, AlertTriangle, Package } from 'lucide-react';
+import StarGoodIcon from './StarGoodIcon';
 
 export interface TradePanelProps {
   factions: Faction[];
@@ -596,7 +597,10 @@ function TradePanel({ factions, ship, factionPrices, factionSellMultipliers, bla
                       const qty = Math.max(1, Math.min(pgQty[r.goodId] ?? 1, r.sellable));
                       return (
                         <div key={r.goodId} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-700 bg-slate-800/40 px-3 py-2 text-xs">
-                          <span className="w-16 font-bold text-slate-300">{r.name}</span>
+                          <span className="flex w-24 items-center gap-1.5 font-bold text-slate-300">
+                            <StarGoodIcon iconSrc={r.iconSrc} name={r.name} />
+                            <span>{r.name}</span>
+                          </span>
                           <span className="text-slate-500">库存 {r.amount} · 单价 {r.unitPrice.toLocaleString()}</span>
                           <input
                             type="text"

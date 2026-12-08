@@ -96,6 +96,13 @@ export function playerBodyHp(baseBodyHp: number, colony: Colony | undefined): nu
   return baseBodyHp + (isStarBuildingActive(colony, BUILDING_MAGNET_ARMOR) ? STAR_BODY_HP_BONUS : 0);
 }
 
+/** 建筑图路径（**唯一出口**）：星产专属建筑 B35~B44 用 **WebP**，其余既有建筑（B1~B34）仍是 JPG。
+ *  缩略图与扩展名无关：`getThumbPath(...)` 一律输出 `/buildings/thumbs/<id>.webp`。
+ *  ⚠ 新增星产建筑图时只出 `.webp`，别往 `public/buildings/` 放 `.jpg`（免得这里分叉）。 */
+export function getBuildingArtSrc(defId: string): string {
+  return STAR_BUILDING_BY_ID[defId] ? `/buildings/${defId}.webp` : `/buildings/${defId}.jpg`;
+}
+
 /** 本回合要吃料的星产建筑（**已建成 + 已入驻**；停摆的也照吃 —— 只要还有货就立即恢复）。
  *  `starved` 只用来判断"这一回合是不是**刚**停摆/刚恢复"，好写事件，不参与是否吃料。 */
 export interface StarUpkeepTarget {

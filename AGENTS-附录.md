@@ -92,7 +92,7 @@
   - **星产成本**（`BuildingDef.costGoods` / `ResearchTech.costGoods`，可选字段）：校验/扣减唯一真值 = `lib/mining/miningTurn.firstMissingGoods(goods, cost)` / `payGoods(goods, cost)` / `formatGoodsCost(cost)`；调用点 = `useColonyBuildings.buildColonyBuilding` 与 `useColonyResearch.startResearch`（**先校验再扣，返回时必须把 `mining` 一起写回**，漏写会白扣）。星产**不计入取消/拆除返还**（§12.7 S2）。
   - **面板与预告**：建筑卡片读 `starUpkeepView(colony, goods, defId)`（`status: unbuilt/unstaffed/starved/running` + 「消耗 X/回合 · 库存 N · 可维持 M 回合」+ `<2 回合或停摆标红`）；`nextTurnHints` 的 A0c 段读 `starUpkeepViews`（停摆 danger / 下回合将停摆 warn）。科技卡片显示 `costGoods`（不足标红，与科研点**一起显示**）。
   - **存档**：`BuildingInstance.starved` 是**可选字段**，`colony.buildings` 整体入档 → **不升 `SAVE_VERSION`、不需要迁移分支**（与 `Stock.delisted` 同规矩）；`costGoods` 是纯数据字段，不涉及存档。
-  - **美术**：`public/buildings/B35~B44.jpg`（400×400）+ `thumbs/*.webp`（`python scripts/gen-thumbs.py`）+ `public/techs/T37~T46.png`；**图未出时建筑卡片沿用现有占位（`onError` 隐藏图片）**，不影响建造。
+  - **美术（共 30 张，统一 WebP，2026-12-08 已全部落位）**：星产图标 10（120×120 透明底，`public/planet-goods/<id>.webp`，唯一出口 = `data/planetGoods.getPlanetGoodIcon`，缺图回落色块+首字）+ 建筑图 10（400×400，`public/buildings/B35~B44.webp`；既有 B1~B34 仍是 JPG，代码 `lib/colony/starBuildings.getBuildingArtSrc` 分流）+ 科技图标 10（300×300 满幅插画，`public/techs/T37~T46.webp`）；建筑缩略图 160×160 由 `python scripts/gen-thumbs.py` 生成，**科技图标不生成缩略图**。T37~T46 已于 2026-12-08 换稿，与既有 42 张同为满幅插画风格。
 
 ### 10.3 本轮登记的单点魔法数（改前先出前后对比表）
 

@@ -99,8 +99,8 @@ export const ALL_RELICS: Relic[] = [
   {
     id: RELIC_JUMP_ACCELERATOR,
     name: '跃迁加速器',
-    description: '与引力锚定器共鸣，进一步缩短跃迁时间',
-    effect: '跃迁回合额外-1（可与引力锚定器叠加，最少1回合）',
+    description: '与引力锚定引擎共鸣，进一步缩短跃迁时间',
+    effect: '跃迁回合额外-1（可与引力锚定引擎叠加，最少1回合）',
     stardustCost: 58,
   },
   {

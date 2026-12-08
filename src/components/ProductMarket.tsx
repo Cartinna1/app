@@ -5,6 +5,7 @@ import { INITIAL_PRODUCTS, RECIPES } from '@/data/gameData';
 import { getRelicById } from '@/data/relics';
 import { getSellPriceBreakdown, getProductSellUnitPrice, PRODUCT_SHELF_LIFE, computeProductMaterialCost } from '@/data/modules';
 import { getTurnsUntil } from '@/lib/turn/expiry';
+import { getProductArtPath } from '@/lib/productArt';
 import { ALLOY_GOLD_PRICE, ALLOY_PER_STARDUST, FOOD_GOLD_PRICE, FOOD_PER_ALLOY, FOOD_PER_STARDUST, STARDUST_SHOP } from '@/data/exchangeRates';
 import FeedbackMessage from './FeedbackMessage';
 import { TURN_COLORS } from './turnColors';
@@ -332,12 +333,20 @@ function ProductMarket({ ship, shipIndex, products, materials, stardustMarket, c
                 <div key={group.productId} className="bg-slate-900/60 border border-slate-700 rounded-xl p-3 md:p-4">
                   <div className="flex flex-col md:flex-row md:items-center md:justify-between mb-3 gap-2 md:gap-0">
                     <div className="flex items-center gap-2 md:gap-3">
+                      <img
+                        src={getProductArtPath(group.productId)}
+                        alt=""
+                        aria-hidden="true"
+                        loading="lazy"
+                        decoding="async"
+                        onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+                        className="h-10 w-10 flex-shrink-0 rounded-lg border border-slate-700 object-cover md:h-12 md:w-12"
+                      />
                       <div className={`rounded-lg w-8 h-8 md:w-10 md:h-10 flex items-center justify-center font-bold text-base md:text-lg ${isUrgent ? 'bg-red-900/30 text-red-400' : 'bg-cyan-900/30 text-cyan-400'}`}>
                         {group.count}
                       </div>
                       <div>
                         <div className="flex items-center gap-1 md:gap-2 flex-wrap">
-                          <Package size={14} className="text-cyan-400" />
                           <h4 className="font-bold text-slate-100 text-sm md:text-base">{group.name}</h4>
                           <span className="text-[10px] md:text-xs bg-slate-800 text-slate-400 px-1.5 py-0.5 rounded">
                             {group.description}

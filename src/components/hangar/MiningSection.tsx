@@ -1,6 +1,7 @@
 import { memo, useMemo, useState } from 'react';
 import { Pickaxe, AlertTriangle } from 'lucide-react';
 import type { MiningOverviewView } from '@/lib/mining/miningView';
+import StarGoodIcon from '@/components/StarGoodIcon';
 
 /**
  * 机库 · 总览 底部的「矿点」区块（M1-C）。
@@ -107,8 +108,9 @@ function MiningSectionBase({ view, onClaim, onRedeploy, onRescue, onRecall, onAb
           {view.rows.map((r) => (
             <div key={r.nodeId} className="rounded-[8px] border border-[#2b3550] bg-[#0f1729] px-2 py-1.5">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="text-[12px] font-bold text-slate-200">
-                  {r.planetName} · {r.goodName}
+                <span className="flex items-center gap-1.5 text-[12px] font-bold text-slate-200">
+                  <StarGoodIcon iconSrc={r.iconSrc} name={r.goodName} size="md" />
+                  <span>{r.planetName} · {r.goodName}</span>
                 </span>
                 <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${TONE_CLASS[r.tone] || TONE_CLASS.muted}`}>
                   {r.stateLabel}

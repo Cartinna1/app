@@ -479,6 +479,8 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check(/星产 \d+\/\d+/.test(miningStockText(viewState)), 'stockText 形如「星产 n/m」', miningStockText(viewState));
   const tradeRows = planetGoodTradeRows(withGoods);
   check(tradeRows.length === 1 && tradeRows[0].sellable === 5 && tradeRows[0].amount === 5, 'tradeRows 的 amount / sellable 都等于仓库数量');
+  check(tradeRows[0].iconSrc === PG.getPlanetGoodIcon('frost_crystal'), 'tradeRows 带星产图标（唯一出口 getPlanetGoodIcon）');
+  check(view.rows.every((r) => r.iconSrc === PG.getPlanetGoodIcon(r.goodId)), '矿点行的星产图标同源（getPlanetGoodIcon）');
   // H5：在途矿点的渲染模型里不出现「弃占」按钮（与 reducer 守卫同口径）
   const depRow = miningOverview({ ...mk(), mining: MT.startDeploy(mk().mining, 'c_polar', 'fl-1', 3) })
     .rows.find((r) => r.nodeId === 'c_polar');
@@ -999,6 +1001,19 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check(deployLabelState.miningLabel === '前往矿点', '占点在途徽章 = 「前往矿点」（不是"开采中"）');
   const rescueLabelState = fleetRows(gRescue)[0];
   check(rescueLabelState.miningLabel === '清剿中', '清剿在途徽章 = 「清剿中」');
+  // ---- L6 美术落位（2026-12-08：30 张原图 → WebP 并按规格缩放） ----
+  const l6StarIds = ['frost_crystal', 'tide_marrow', 'spore_fiber', 'sand_crystal', 'salt_core', 'vita_essence', 'magnet_stone', 'lumen_algae', 'tundra_mat', 'ruin_core'];
+  check(l6StarIds.every((id) => fs.existsSync(pathMod.join(ROOT2, 'public', 'planet-goods', id + '.webp'))), '10 张星产图标已落位（webp）');
+  const l6BuildIds = ['B35', 'B36', 'B37', 'B38', 'B39', 'B40', 'B41', 'B42', 'B43', 'B44'];
+  check(l6BuildIds.every((id) => fs.existsSync(pathMod.join(ROOT2, 'public', 'buildings', id + '.webp'))), '10 张星产建筑图已落位（webp）');
+  check(l6BuildIds.every((id) => fs.existsSync(pathMod.join(ROOT2, 'public', 'buildings', 'thumbs', id + '.webp'))), '10 张星产建筑缩略图已生成（160×160）');
+  const l6TechIds = ['T37', 'T38', 'T39', 'T40', 'T41', 'T42', 'T43', 'T44', 'T45', 'T46'];
+  check(l6TechIds.every((id) => fs.existsSync(pathMod.join(ROOT2, 'public', 'techs', id + '.webp'))), '10 张星产科技图标已落位（webp）');
+  check(/getPlanetGoodIcon/.test(fs.readFileSync(pathMod.join(ROOT2, 'src/data/planetGoods.ts'), 'utf8')), '星产图标路径唯一出口 = getPlanetGoodIcon');
+  const starIconSrcFile = fs.readFileSync(pathMod.join(ROOT2, 'src/components/StarGoodIcon.tsx'), 'utf8');
+  check(/onError/.test(starIconSrcFile) && /slice\(0, 1\)/.test(starIconSrcFile), '星产图标缺图时保留色块+首字（不整块隐藏，H8）');
+  check(/StarGoodIcon/.test(miningSectionSrc) && /r\.iconSrc/.test(miningSectionSrc), '矿点行渲染星产图标');
+  check(/StarGoodIcon/.test(tradePanelSrc) && /r\.iconSrc/.test(tradePanelSrc), '贸易「星产」行渲染星产图标');
 
   // ============ 汇总 ============
   console.log('\n=== 星产与开采（M1-A / M1-B / M1-C）验收结果 ===');

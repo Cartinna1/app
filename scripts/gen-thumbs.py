@@ -58,6 +58,7 @@ DEFAULT_DIRS = (
     'wonders',
     'buildings',
     'battle/units',  # 舰船图：列表/卡库/舰队池的出口走缩略图，必须生成
+    'modules',       # 装置配图：手机端 96px 全幅条带读 960 宽缩略图（见 lib/moduleArt.ts）
 )
 #: 按**顶层目录**取默认宽度；值为 None = 该目录下不出缩略图。
 DEFAULT_WIDTHS = {
@@ -66,6 +67,7 @@ DEFAULT_WIDTHS = {
     'wonders': 256,
     'buildings': 160,
     'battle': 480,  # 命中 battle/units；battle/bosses 由 TINY_SOURCE_MAX 兜住
+    'modules': 960,  # 1440×300 母版 → 960×200；366px 卡片在 2x 屏刚好够
 }
 #: 明确不出缩略图的目录（相对 public/）：图本身就是最大出口，或最大出口远大于 192。
 #:   battle/bosses —— 112×112，代码直接给原图（`bossArtSrc`，BattleTab 已去掉 getThumbPath 那一层）

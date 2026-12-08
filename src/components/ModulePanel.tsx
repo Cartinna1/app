@@ -3,6 +3,7 @@ import type { Mothership } from '@/types/game';
 import { MODULE_DEFINITIONS, canAffordModule, isModuleInstalled } from '@/data/modules';
 import { firstMissing } from '@/lib/turn/resourceCost';
 import { getMaterialName } from '@/data/materialNames';
+import { getModuleArtPath, getModuleArtThumbPath } from '@/lib/moduleArt';
 import { Wrench, Check, X, Clock, Zap, Sparkles } from 'lucide-react';
 
 interface ModulePanelProps {
@@ -102,8 +103,26 @@ function ModulePanel({ ship, onInstallModule, onUseManualModule }: ModulePanelPr
               if (!def) return null;
               const onCooldown = mod.cooldown > 0;
               return (
-                <div key={mod.id} className="bg-slate-800/60 border border-green-700/30 rounded-lg p-3 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
+                <div
+                  key={mod.id}
+                  className="relative flex min-h-[96px] items-center justify-between overflow-hidden rounded-lg border border-green-700/30 bg-slate-800/60 p-3 md:h-[112px]"
+                >
+                  {/* 配图：整幅铺满 + 左侧压暗（手机走 960 缩略图，桌面读 1440 原图；只下载命中的那一张） */}
+                  <picture className="pointer-events-none absolute inset-0 block">
+                    <source media="(max-width: 767px)" srcSet={getModuleArtThumbPath(def.id)} />
+                    <img
+                      src={getModuleArtPath(def.id)}
+                      alt=""
+                      aria-hidden="true"
+                      loading="lazy"
+                      decoding="async"
+                      onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+                      className="h-full w-full select-none object-cover object-center"
+                    />
+                  </picture>
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-950 from-10% via-slate-950/80 via-55% to-transparent to-95%" />
+
+                  <div className="relative z-10 flex items-center gap-2">
                     {getEffectIcon(def.effectType)}
                     <div>
                       <span className="text-sm font-bold text-slate-200">{def.name}</span>
@@ -122,7 +141,7 @@ function ModulePanel({ ship, onInstallModule, onUseManualModule }: ModulePanelPr
                         <button
                           onClick={() => canUse && handleUse(mod.id)}
                           disabled={!canUse}
-                          className={`px-3 py-1.5 rounded text-xs font-bold transition-colors ${
+                          className={`relative z-10 px-3 py-1.5 rounded text-xs font-bold transition-colors ${
                             onCooldown
                               ? 'bg-slate-700 text-slate-500 cursor-not-allowed'
                               : canUse
@@ -183,18 +202,32 @@ function ModulePanel({ ship, onInstallModule, onUseManualModule }: ModulePanelPr
           const affordable = canAffordModule(ship, def);
 
           return (
-            <div key={def.id} className={`bg-slate-900/60 border rounded-xl p-3 md:p-4 ${affordable ? 'border-slate-700' : 'border-slate-800 opacity-50'}`}>
-              <div className="flex items-start justify-between mb-2">
+            <div key={def.id} className={`relative overflow-hidden rounded-xl border bg-slate-900/60 p-3 md:min-h-[148px] md:p-4 ${affordable ? 'border-slate-700' : 'border-slate-800 opacity-50'}`}>
+              {/* 配图只挂桌面：手机端这张卡有 4 行文字 + 消耗标签 + 整宽按钮，叠图会打架 */}
+              <picture className="pointer-events-none absolute inset-0 hidden md:block">
+                <img
+                  src={getModuleArtPath(def.id)}
+                  alt=""
+                  aria-hidden="true"
+                  loading="lazy"
+                  decoding="async"
+                  onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+                  className="h-full w-full select-none object-cover object-center"
+                />
+              </picture>
+              <div className="pointer-events-none absolute inset-0 hidden bg-gradient-to-r from-slate-950 from-10% via-slate-950/80 via-55% to-transparent to-95% md:block" />
+
+              <div className="relative z-10 flex items-start justify-between mb-2">
                 <div className="flex items-center gap-2">
                   {getEffectIcon(def.effectType)}
                   <h4 className="font-bold text-slate-100 text-sm md:text-base">{def.name}</h4>
                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">{getEffectLabel(def.effectType)}</span>
                 </div>
               </div>
-              <p className="text-xs text-slate-400 mb-2">{def.description}</p>
+              <p className="relative z-10 text-xs text-slate-400 mb-2">{def.description}</p>
 
               {/* 消耗 */}
-              <div className="flex flex-wrap gap-2 mb-3">
+              <div className="relative z-10 flex flex-wrap gap-2 mb-3">
                 {def.costFood > 0 && <span className="text-[10px] bg-amber-900/30 text-amber-400 px-2 py-0.5 rounded">食物 {def.costFood}</span>}
                 {def.costAlloy > 0 && <span className="text-[10px] bg-slate-700/50 text-slate-300 px-2 py-0.5 rounded">合金 {def.costAlloy}</span>}
                 {def.costStardust > 0 && <span className="text-[10px] bg-purple-900/30 text-purple-400 px-2 py-0.5 rounded">星尘 {def.costStardust}</span>}
@@ -209,7 +242,7 @@ function ModulePanel({ ship, onInstallModule, onUseManualModule }: ModulePanelPr
               <button
                 onClick={() => handleInstall(def.id)}
                 disabled={!affordable}
-                className={`w-full py-2 rounded-lg text-sm font-bold transition-colors flex items-center justify-center gap-1 ${
+                className={`relative z-10 w-full py-2 rounded-lg text-sm font-bold transition-colors flex items-center justify-center gap-1 md:w-[200px] ${
                   affordable
                     ? 'bg-cyan-600 hover:bg-cyan-500 text-white'
                     : 'bg-slate-800 text-slate-500 cursor-not-allowed'

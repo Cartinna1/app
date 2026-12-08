@@ -15,7 +15,7 @@ import { getLeaderDef, getLeaderUpgradeCost, getRecruitRollCost } from '@/data/c
 import { computeColonyEconomy, computeColonyPower, getBuildingSourceBreakdown, mergePowerEntries } from '@/lib/colony/economy';
 import { getRecruitCapPerTurn, hasBlackoutImmunity, getResearchTargetTurns } from '@/lib/colony/colonyTurn';
 import { getEffectiveMaxCount, getEffectiveMaxPop, getBuildingCostProfile, getRecruitCostPerPop, RECRUIT_BASE_COST } from '@/lib/colony/costs';
-import { starUpkeepView } from '@/lib/colony/starBuildings';
+import { starUpkeepView, getBuildingArtSrc } from '@/lib/colony/starBuildings';
 import { getPlanetGoodName } from '@/data/planetGoods';
 import { MATERIAL_NAME_MAP } from '@/data/materialNames';
 import { canAfford, firstMissing, formatCost } from '@/lib/turn/resourceCost';
@@ -544,7 +544,7 @@ function ColonyPanel(props: ColonyPanelProps) {
           return (
             <div key={inst.uid} className="bg-slate-900/60 border border-green-700/40 rounded-lg p-3 mb-2 flex justify-between items-center gap-3">
               <img
-                src={getThumbPath(`/buildings/${def.id}.jpg`)}
+                src={getThumbPath(getBuildingArtSrc(def.id))}
                 alt={def.name}
                 onError={(e) => { (e.target as HTMLImageElement).style.display='none'; }}
                 className="w-[60px] h-[60px] md:w-[80px] md:h-[80px] rounded-lg object-cover border border-slate-700 flex-shrink-0"
@@ -596,7 +596,7 @@ function ColonyPanel(props: ColonyPanelProps) {
               return (
                 <div key={def.id} className={`bg-slate-900/60 border rounded-lg p-3 mb-2 flex gap-3 ${limited ? 'opacity-50 border-slate-800' : 'border-slate-700'}`}>
                   <img
-                    src={`/buildings/${def.id}.jpg`}
+                    src={getBuildingArtSrc(def.id)}
                     alt={def.name}
                     onError={(e) => { (e.target as HTMLImageElement).style.display='none'; }}
                     className="w-[80px] h-[80px] md:w-[250px] md:h-[250px] rounded-lg object-cover border border-slate-700 flex-shrink-0"
@@ -738,7 +738,7 @@ function ColonyPanel(props: ColonyPanelProps) {
                   <div key={defId} className="mb-2">
                     <div className="bg-slate-900/60 border border-green-700/40 rounded-lg p-3 flex justify-between items-center gap-3">
                       <img
-                        src={getThumbPath(`/buildings/${def.id}.jpg`)}
+                        src={getThumbPath(getBuildingArtSrc(def.id))}
                         alt={def.name}
                         onError={(e) => { (e.target as HTMLImageElement).style.display='none'; }}
                         className="w-[60px] h-[60px] md:w-[80px] md:h-[80px] rounded-lg object-cover border border-slate-700 flex-shrink-0"
@@ -872,7 +872,7 @@ function ColonyPanel(props: ColonyPanelProps) {
               {researchOptions.map((tech: any) => (
                 <div key={tech.id} className={`bg-slate-900/60 border rounded-lg p-4 flex gap-4 ${colony.techState!.researchPoints >= tech.cost ? (tech.isRepeatable ? 'border-pink-700/40' : 'border-purple-700/40') : 'border-slate-800 opacity-50'}`}>
                   <img
-                    src={`/techs/${tech.id}.png`}
+                    src={`/techs/${tech.id}.webp`}
                     alt={tech.name}
                     onError={(e) => { (e.target as HTMLImageElement).style.display='none'; }}
                     className="w-[200px] h-[200px] rounded-lg object-cover border border-slate-700 flex-shrink-0"

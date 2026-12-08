@@ -5,6 +5,7 @@ import { MATERIAL_NAME_MAP } from '@/data/materialNames';
 import { getProductionLimitBonus, getProductionTurns, getSellPriceBreakdown, MODULE_ENGINEER_AI } from '@/data/modules';
 import { Factory, Check, AlertCircle, Clock, Wheat } from 'lucide-react';
 import { TURN_COLORS } from './turnColors';
+import { getProductArtPath } from '@/lib/productArt';
 
 interface ProductionPanelProps {
   ship: Mothership;
@@ -133,10 +134,21 @@ function ProductionPanel({ ship, shipIndex, materials: _materials, onStartProduc
               const recipe = RECIPES.find((r) => r.id === task.productId);
               if (!recipe) return null;
               return (
-                <div key={task.id} className="bg-slate-900/60 border border-slate-700 rounded-lg px-4 py-3 flex items-center justify-between">
-                  <div>
-                    <span className="font-bold text-slate-200">{recipe.productName}</span>
-                    <span className="text-slate-500 text-sm ml-2">{recipe.description}</span>
+                <div key={task.id} className="bg-slate-900/60 border border-slate-700 rounded-lg px-4 py-3 flex items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <img
+                      src={getProductArtPath(recipe.id)}
+                      alt=""
+                      aria-hidden="true"
+                      loading="lazy"
+                      decoding="async"
+                      onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+                      className="h-9 w-9 flex-shrink-0 rounded-md border border-slate-700 object-cover"
+                    />
+                    <div className="min-w-0">
+                      <span className="font-bold text-slate-200">{recipe.productName}</span>
+                      <span className="text-slate-500 text-sm ml-2">{recipe.description}</span>
+                    </div>
                   </div>
                   <div className="flex items-center gap-2">
                     <Clock size={14} className="text-yellow-400" />
@@ -190,8 +202,17 @@ function ProductionPanel({ ship, shipIndex, materials: _materials, onStartProduc
                   : ok ? 'border-green-700/40' : 'border-slate-800 opacity-60'
               }`}
             >
-              <div className="flex items-center justify-between mb-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                 <div className="flex items-center gap-2">
+                  <img
+                    src={getProductArtPath(recipe.id)}
+                    alt=""
+                    aria-hidden="true"
+                    loading="lazy"
+                    decoding="async"
+                    onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+                    className="h-9 w-9 flex-shrink-0 rounded-md border border-slate-700 object-cover md:h-10 md:w-10"
+                  />
                   {isFood && <Wheat size={16} className="text-amber-400" />}
                   <h4 className={`font-bold ${isFood ? 'text-amber-300' : 'text-slate-100'}`}>{recipe.productName}</h4>
                   {ok && (

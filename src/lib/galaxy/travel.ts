@@ -1,10 +1,10 @@
 // ==================== 跃迁回合数（唯一真值） ====================
 // 为什么单独一个文件：**实扣与显示必须是同一份算式**。
-// 历史上只有 hooks/useTrade.travelToNode 里算减免（引力锚定器 −1、跃迁加速器遗物 −1、永久加成 −N），
+// 历史上只有 hooks/useTrade.travelToNode 里算减免（引力锚定引擎 −1、跃迁加速器遗物 −1、永久加成 −N），
 // 而星图跃迁按钮与贸易列表直接显示最短路原始回合数 → 装了减免装置后界面多报 1~3 回合。
 //
 // 减免口径（加算，合计后钳到下限 1 回合）：
-//   最短路回合 → 引力锚定器 −1 → 跃迁加速器（r_010）−1 → 永久加成 travelTurnReduce −N → 寒晶跃迁阵列（B35）−1
+//   最短路回合 → 引力锚定引擎 −1 → 跃迁加速器（r_010）−1 → 永久加成 travelTurnReduce −N → 寒晶跃迁阵列（B35）−1
 // 调用方：hooks/useTrade.travelToNode（实扣）、components/GalaxyMapPanel（跃迁按钮显示）。
 
 import type { Mothership } from '@/types/game';
@@ -16,7 +16,7 @@ import { getPermaBonusValue } from '@/data/galaxy/permaBonuses';
 import { BUILDING_FROST_ARRAY } from '@/data/colony/buildings';
 import { isStarBuildingActive, STAR_TRAVEL_TURN_REDUCE } from '@/lib/colony/starBuildings';
 
-/** 当前最短路减免（引力锚定器 / 跃迁加速器 / 永久加成 / 寒晶跃迁阵列），用于展示或日志说明。
+/** 当前最短路减免（引力锚定引擎 / 跃迁加速器 / 永久加成 / 寒晶跃迁阵列），用于展示或日志说明。
  *  ⚠ 减免来源**只在本函数列一次**：applyTravelReduction 也调它，新增减免只改这里。
  *  ⚠ 星产建筑「寒晶跃迁阵列」（B35）的生效判据 = `starBuildings.isStarBuildingActive`：
  *    建成 + 入驻 + **本回合星产供料到位**（停摆时这一段减免消失）。`ship.colony` 就在手上，无需额外传参。 */

@@ -73,6 +73,13 @@ export function getPlanetGoodName(id: string): string {
   return PLANET_GOOD_BY_ID[id as PlanetGoodId]?.name ?? id;
 }
 
+/** 星产图标路径（唯一出口）：`public/planet-goods/<id>.webp`（120×120，透明底）。
+ *  ⚠ 缺图时 UI 必须回落到「色块 + 星产名首字」占位（docs/04 §12.8 H8），**不许整块隐藏**；
+ *    组件里也不许自己拼这个路径。 */
+export function getPlanetGoodIcon(id: string): string {
+  return `/planet-goods/${id}.webp`;
+}
+
 /** 某星球节点产什么（不是宜居星球 → undefined） */
 export function getPlanetGoodByNode(nodeId: string): PlanetGoodDef | undefined {
   return PLANET_GOOD_BY_NODE[nodeId];
