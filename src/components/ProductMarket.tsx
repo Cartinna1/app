@@ -340,7 +340,7 @@ function ProductMarket({ ship, shipIndex, products, materials, stardustMarket, c
                         loading="lazy"
                         decoding="async"
                         onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
-                        className="h-10 w-10 flex-shrink-0 rounded-lg border border-slate-700 object-cover md:h-12 md:w-12"
+                        className="h-12 w-12 flex-shrink-0 rounded-lg border border-slate-700 object-cover md:h-14 md:w-14"
                       />
                       <div className={`rounded-lg w-8 h-8 md:w-10 md:h-10 flex items-center justify-center font-bold text-base md:text-lg ${isUrgent ? 'bg-red-900/30 text-red-400' : 'bg-cyan-900/30 text-cyan-400'}`}>
                         {group.count}

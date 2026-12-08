@@ -143,7 +143,7 @@ function ProductionPanel({ ship, shipIndex, materials: _materials, onStartProduc
                       loading="lazy"
                       decoding="async"
                       onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
-                      className="h-9 w-9 flex-shrink-0 rounded-md border border-slate-700 object-cover"
+                      className="h-11 w-11 flex-shrink-0 rounded-md border border-slate-700 object-cover md:h-12 md:w-12"
                     />
                     <div className="min-w-0">
                       <span className="font-bold text-slate-200">{recipe.productName}</span>
@@ -202,39 +202,41 @@ function ProductionPanel({ ship, shipIndex, materials: _materials, onStartProduc
                   : ok ? 'border-green-700/40' : 'border-slate-800 opacity-60'
               }`}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                <div className="flex items-center gap-2">
-                  <img
-                    src={getProductArtPath(recipe.id)}
-                    alt=""
-                    aria-hidden="true"
-                    loading="lazy"
-                    decoding="async"
-                    onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
-                    className="h-9 w-9 flex-shrink-0 rounded-md border border-slate-700 object-cover md:h-10 md:w-10"
-                  />
-                  {isFood && <Wheat size={16} className="text-amber-400" />}
-                  <h4 className={`font-bold ${isFood ? 'text-amber-300' : 'text-slate-100'}`}>{recipe.productName}</h4>
-                  {ok && (
-                    <span className={`text-[10px] px-1.5 py-0.5 rounded border ${
-                      isFood ? 'bg-amber-900/30 text-amber-400 border-amber-700/30' : 'bg-green-900/30 text-green-400 border-green-700/30'
-                    }`}>
-                      可生产
+              <div className="flex items-start gap-3 mb-2">
+                <img
+                  src={getProductArtPath(recipe.id)}
+                  alt=""
+                  aria-hidden="true"
+                  loading="lazy"
+                  decoding="async"
+                  onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+                  className="h-16 w-16 flex-shrink-0 rounded-lg border border-slate-700 object-cover md:h-20 md:w-20"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isFood && <Wheat size={16} className="text-amber-400" />}
+                    <h4 className={`font-bold ${isFood ? 'text-amber-300' : 'text-slate-100'}`}>{recipe.productName}</h4>
+                    {ok && (
+                      <span className={`text-[10px] px-1.5 py-0.5 rounded border ${
+                        isFood ? 'bg-amber-900/30 text-amber-400 border-amber-700/30' : 'bg-green-900/30 text-green-400 border-green-700/30'
+                      }`}>
+                        可生产
+                      </span>
+                    )}
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${TURN_COLORS[recipe.productionTurns] || 'bg-slate-800 text-slate-400'}`}>
+                      {recipe.productionTurns}回合
                     </span>
-                  )}
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${TURN_COLORS[recipe.productionTurns] || 'bg-slate-800 text-slate-400'}`}>
-                    {recipe.productionTurns}回合
-                  </span>
-                </div>
-                <div className="flex items-center gap-1 text-sm text-slate-400">
-                  <Clock size={14} />
-                  <span>{t <= 0 ? '立即' : `${t}回合`}</span>
-                  {(ship.productionSpeedBonus > 0 || ship.installedModuleIds.includes(MODULE_ENGINEER_AI)) && recipe.productionTurns > 1 && (
-                    <span className="text-[10px] text-purple-400">(原{recipe.productionTurns})</span>
-                  )}
+                    <div className="ml-auto flex items-center gap-1 text-sm text-slate-400">
+                      <Clock size={14} />
+                      <span>{t <= 0 ? '立即' : `${t}回合`}</span>
+                      {(ship.productionSpeedBonus > 0 || ship.installedModuleIds.includes(MODULE_ENGINEER_AI)) && recipe.productionTurns > 1 && (
+                        <span className="text-[10px] text-purple-400">(原{recipe.productionTurns})</span>
+                      )}
+                    </div>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500">{recipe.description}</p>
                 </div>
               </div>
-              <p className="text-xs text-slate-500 mb-3">{recipe.description}</p>
 
               {!isFood && basePrice != null && (
                 <p className="text-xs text-yellow-400 font-medium mb-2">
