@@ -393,6 +393,26 @@ export interface BountyState {
   restUntilTurn: number;
 }
 
+/**
+ * 一支在途的**舰队战损补给**（存档 v11）。补给舰造好之后不直接进卡库，而是挂在这里，
+ * 只有真正交到舰队手里时才写进该队 `shipIds`（见 `lib/battle/replenish.tickReinforcements`）。
+ *  · `waiting: 'travel'` —— 舰队在矿点驻守，补给从殖民地运过去，按回合倒计时送达；
+ *  · `waiting: 'hold'`   —— 舰队正在跃迁（出征 / 占点在途 / 清剿在途），补给留在港内待命，
+ *    等它**不再跃迁**的那一回合直接入队。
+ */
+export interface Reinforcement {
+  /** 唯一 id（createUid('reinforce')），列表渲染作 key */
+  id: string;
+  /** 补给的**目标舰队**（舰队被删 → 整条退回卡库 + 事件） */
+  fleetId: string;
+  /** 这一批补给里的战舰（按完工顺序；通常 1 艘一项，但类型允许成批） */
+  cardIds: ShipCardId[];
+  /** 还剩几回合送达（`hold` 无意义、恒 0） */
+  turnsRemaining: number;
+  /** travel = 按回合走；hold = 等舰队不跃迁就直接入队 */
+  waiting: 'travel' | 'hold';
+}
+
 export interface GameState {
   phase: 'select' | 'playing' | 'ended';
   turn: number;
@@ -446,6 +466,11 @@ export interface GameState {
    *  ⚠ 存档字段（v4 引入；当前存档版本号见 lib/save.ts 的 SAVE_VERSION —— v9 是雇佣兵协会的
    *  `bounties` / `lairClearedTurn`），加/改它照 AGENTS 第四节四处同步。 */
   buildQueue: BuildQueueItem[];
+  // ===== 舰队战损补充（saveVersion 11）=====
+  /** 在途补给（造好但还没交到舰队手里的战舰）。归属与倒计时见 `Reinforcement`。
+   *  旧档兜底 = `[]`（lib/save.stateFromSave），接口 `GameState.reinforcements` 是**必填**，
+   *  禁止再用可选字段（否则消费方处处要判 undefined）。 */
+  reinforcements: Reinforcement[];
   // ===== 银河雇佣兵协会（saveVersion 9，与本段一起升级；本版只是字段地基）=====
   /** 悬赏板状态（本批榜单 + 进行中 + 全局休息）。
    *  旧档兜底 = 空板 `{ batchTurn: 0, offered: [], active: [], restUntilTurn: 0 }`（lib/save.stateFromSave）。 */
@@ -523,6 +548,13 @@ export type GameAction =
   // 完工由 useTurn 每回合调 advanceQueue 写进 cardLibrary，**没有 REMOVE_BUILT 这类 action**。
   | { type: 'ENQUEUE_BUILD'; cardId: ShipCardId }
   | { type: 'CANCEL_BUILD'; index: number }
+  // ===== 舰队战损补充（saveVersion 11）=====
+  /** 把该队 `lostShips` 里"能造且买得起"的船逐张排进造船队列（校验 = lib/battle/replenish.replenishPlan，
+   *  与机库「补充」按钮的可用性同源）。被拒时**原样返回 state + 一条事件记录**，不静默失败。 */
+  | { type: 'REPLENISH_FLEET'; fleetId: string }
+  /** 在途补给每回合推进（`travel` 倒计时 / `hold` 到货）。⚠ 由 `useTurn` 在每回合派发 ——
+   *  check-replenish.cjs 用读源码正则断言那一行真的存在（AGENTS 记载过"注释写了、派发漏了"的事故）。 */
+  | { type: 'TICK_REINFORCEMENTS' }
   // ===== 银河雇佣兵协会（阶段 1：接单 / 放弃 / 当场出击）=====
   // ⚠ 三个 action 的守卫全部在 `lib/turn/bounties.ts`（`canAcceptBounty` / `canStartBountyBattle`），
   //   reducer 与 UI 共用同一份判据；被拒时 reducer **原样返回 state + 一条事件记录**，不静默失败。
@@ -548,6 +580,8 @@ export type SaveData = Pick<
   | 'cardLibrary' | 'fleets' | 'expedition' | 'raid' | 'defeatedLairs'
   // 船坞与科技：造船队列（v4 新增）
   | 'buildQueue'
+  // 舰队战损补充（v11 新增）：在途补给
+  | 'reinforcements'
   // 银河雇佣兵协会（v9 新增）：悬赏板 + 老巢清剿计时器
   // ⚠ `bountyBattleId`（运行期字段）**故意不进存档**（与 `battle` 同一条规则）
   | 'bounties' | 'lairClearedTurn'

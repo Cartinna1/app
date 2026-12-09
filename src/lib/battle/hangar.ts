@@ -87,6 +87,11 @@ export interface FleetRow {
   defending: boolean;
   /** 该队已编入总数 */
   total: number;
+  /** **待补充的战损艘数**（= `fleet.lostShips` 的长度；0 = 没有战损）。
+   *  ⚠ 只给 UI 决定"要不要显示战损那行灰字 / 补充被拒原因"，**判定仍只走
+   *    `lib/battle/replenish.replenishPlan`**（本文件不 import 它，避免与 hangar 的
+   *    `isFleetOnExpedition` 形成循环依赖）。 */
+  lostShips: number;
   /** 上限（BATTLE_TUNING.fleetSize） */
   capacity: number;
   capacityLeft: number;
@@ -284,6 +289,7 @@ export function fleetRows(state: GameState): FleetRow[] {
       name: f.name,
       defending: f.defending,
       total,
+      lostShips: (f.lostShips || []).length,
       capacity: BATTLE_TUNING.fleetSize,
       capacityLeft: capacityLeft > 0 ? capacityLeft : 0,
       onExpedition,

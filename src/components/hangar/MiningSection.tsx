@@ -130,11 +130,16 @@ function MiningSectionBase({ view, onClaim, onRedeploy, onRescue, onRecall, onAb
                   <button
                     key={s.kind}
                     type="button"
+                    disabled={s.disabled}
                     onClick={() => (s.kind === 'recall' ? onRecall(r.nodeId) : onAbandon(r.nodeId))}
-                    className="rounded-[6px] border border-[#3d4a68] bg-[#1b2537] px-2 py-0.5 text-[11px] text-slate-300 hover:bg-[#232f45]"
+                    className="rounded-[6px] border border-[#3d4a68] bg-[#1b2537] px-2 py-0.5 text-[11px] text-slate-300 hover:enabled:bg-[#232f45] disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {s.label}
                   </button>
+                ))}
+                {/* 不可用原因写进行内（手机没有 hover）；文案来自 miningTurn.canRecallGarrison / canAbandonSite */}
+                {r.secondary.filter((s) => s.reason).map((s) => (
+                  <span key={`${s.kind}-why`} className="text-[11px] leading-relaxed text-amber-400/90">{s.reason}</span>
                 ))}
               </div>
               <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">{r.detailText}</p>

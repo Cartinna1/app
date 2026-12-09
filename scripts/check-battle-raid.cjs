@@ -156,11 +156,18 @@ const J = (v) => JSON.stringify(v);
     check(pool[0] === 'h1' && pool[1] === 'h1' && pool[2] === 'g1', '顺序 = 舰队顺序 → 队内顺序', J(pool));
     const noDef = setup({ fleets: [['h1']], defending: [] });
     check(R.raidDefensePool(noDef).length === 0, '没有防守标签的舰队 → 空池');
-    // 上限
-    const many = []; for (let i = 0; i < 40; i++) many.push('c1');
-    const big = setup({ lib: many, fleets: [many], defending: [0] });
-    const capped = R.raidDefensePool(big);
-    check(capped.length <= 30, '防守池不超过 30 艘（编队上限）', String(capped.length));
+    // ★ 2026-12 用户裁定：**防守合并池不设上限**（原"截断到 30"已废）。
+    // ⚠ 夹具注意：**单支舰队**上限仍是 30（`fleetSize`），所以"40 艘"必须拆成两支防守队。
+    const repeat = (id, n) => { const a = []; for (let i = 0; i < n; i++) a.push(id); return a; };
+    const big = setup({ lib: [...repeat('c1', 30), ...repeat('c1', 10)], fleets: [repeat('c1', 30), repeat('c1', 10)], defending: [0, 1] });
+    const pooled = R.raidDefensePool(big);
+    check(pooled.length === 40, '防守池**不截断**：两支防守队合计 40 艘全数进池（用户裁定 B）', String(pooled.length));
+    // 三队 × 30 = 90 也全数进池；顺序仍是舰队顺序
+    const lib90 = [...repeat('c1', 30), ...repeat('c2', 30), ...repeat('g1', 30)];
+    const three = setup({ lib: lib90, fleets: [repeat('c1', 30), repeat('c2', 30), repeat('g1', 30)], defending: [0, 1, 2] });
+    const pool90 = R.raidDefensePool(three);
+    check(pool90.length === 90, '三支防守队 × 30 → 90 艘**全数**进池（无上限）', String(pool90.length));
+    check(pool90[0] === 'c1' && pool90[30] === 'c2' && pool90[60] === 'g1', '合并顺序仍 = 舰队顺序 → 队内顺序');
   }
 
   // ---------- ④ 两段窗口：阶段 A 归零只转段；阶段 B 等玩家开战 / 超时自动失败 ----------
@@ -888,10 +895,10 @@ const J = (v) => JSON.stringify(v);
     check(stillThere.length === 0, '**已删除的导出一个不剩**（raidRewardView / raidLootView / raidSettlementLostText / raidLootDetailEmpty / RAID_NO_LOOT_TEXT / RAID_LOOT_PREFIX / EMPTY_RAID_LOOT_DETAIL）', J(stillThere));
 
     // ---- 存档：掠夺结算不再有独立字段；旧档照常读（v9 起版本号由雇佣兵协会的字段抬到 9）----
-    check(SAVE_VERSION === 10, '**SAVE_VERSION = 10**（v9 = 雇佣兵协会；v10 = 星产 mining；掠夺结算字段仍不存在）', String(SAVE_VERSION));
+    check(SAVE_VERSION === 11, '**SAVE_VERSION = 11**（v11 = 舰队战损补充；掠夺结算字段仍不存在）', String(SAVE_VERSION));
     const save = buildSaveData(afterWin);
-    check(save.saveVersion === 10 && !('lastRaidSettlement' in save) && !('lastRaidReward' in save),
-      'buildSaveData 不再写掠夺结算字段（存档清单干净）', J(Object.keys(save).filter((k) => /Raid/i.test(k))));
+    check(save.saveVersion === 11 && !('lastRaidSettlement' in save) && !('lastRaidReward' in save),
+      'buildSaveData 不再写掠夺结算字段（存档清单干净）', J(Object.keys(save).filter((k) => /lastRaid/i.test(k))));
     const roundTrip = migrateSave(stateFromSave(JSON.parse(JSON.stringify(save))));
     check(roundTrip.eventLog.length === afterWin.eventLog.length && roundTrip.eventLog[0].detail === afterWin.eventLog[0].detail,
       '**往返后事件记录那条原样读入**（显示出口本身就在存档里）', roundTrip.eventLog[0].detail);

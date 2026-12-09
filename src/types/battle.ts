@@ -296,6 +296,12 @@ export interface BattleState {
   boss: BattleSideState;
   /** 本场得失（结算时填；有它 = 已结算但面板还开着，见 reducer 的 `END_BATTLE`） */
   settlement?: BattleSettlement;
+  /** **运行期**战损归属（不进存档）：本场参战编制按来源舰队的拆分，顺序 = 参战池顺序。
+   *  出征 / 矿区战 / 悬赏战 = 一队；殖民地防守（掠夺）与 2 支掠夺队连打的第二场 = 多队合并池。
+   *  `END_BATTLE` 用它把永久损失**精确写回来源舰队**（`BattleFleet.lostShips`），
+   *  多队时按"该队贡献的该型份数"做最大余数法分摊（同一型的舰可互换，每型总数守恒）。
+   *  缺省（旧战斗对象 / 手搓测试）= 没有归属信息，舰队侧无法精确扣，只从卡库移除。 */
+  fleetContributions?: BattleFleetContribution[];
   /** **运行期**敌人显示名覆盖（不进存档；BattleTab → BossPanel 的 `nameOverride` 读它）。
    *  唯一写入点：矿区劫掠战（`lib/battle/miningRaid.asMiningRaidBattle`，显示「采矿劫掠队」）。
    *  缺省 = 按 `bossId` 查静态名（掠夺战另有 `raid.raidEnemyName` 的规则，见 BattleTab）。 */
@@ -446,6 +452,18 @@ export interface BattleFleet {
   shipIds: ShipCardId[];
   /** 防守标签：带标签的舰队在殖民地被掠夺时合并进同一个部署池【V1.5 §10.2】 */
   defending: boolean;
+  /** **该队待补充的战损**（按损失发生顺序、可重复；缺省/空数组 = 没有战损）。
+   *  来源 = `END_BATTLE` 的精确归队（`BattleState.fleetContributions`），
+   *  消耗 = 舰队补充下单（REPLENISH_FLEET）与手动编入同型舰时的核销；
+   *  存档 v11 新增（旧档由 `lib/save.stateFromSave` 兜底成 `[]`）。 */
+  lostShips?: ShipCardId[];
+}
+
+/** 一场战斗的**战损归属**（运行期，不进存档）：某个来源舰队贡献了哪些舰（顺序 = 队内顺序）。
+ *  多队合并池（殖民地防守 / 掠夺第二场）按舰队顺序拼接，见 `lib/battle/replenish.attributeLosses`。 */
+export interface BattleFleetContribution {
+  fleetId: string;
+  cardIds: ShipCardId[];
 }
 
 /** 出征（同时只能 1 个）；turnsRemaining 归零即开战【V1.5 §10.1】 */

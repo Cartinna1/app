@@ -465,6 +465,15 @@ export function useGameState() {
     dispatch({ type: 'CANCEL_BUILD', index });
   }, []);
 
+  /**
+   * 舰队战损补充（存档 v11）：把该队 `lostShips` 里能造且买得起的船逐张排进造船队列。
+   * 守卫与原因都在 reducer 里走 `lib/battle/replenish.replenishPlan`（机库「补充」按钮读同一份）；
+   * UI 只传舰队 id，**不持有**"补哪几艘 / 花多少资源"的决定权。
+   */
+  const replenishFleet = useCallback((fleetId: string) => {
+    dispatch({ type: 'REPLENISH_FLEET', fleetId });
+  }, []);
+
   // ===== 星产与开采（M1-C）：五个动作都只派发，判定与扣费全在 reducer =====
   /** 派舰队占点（在途回合数由 reducer 用 getGalaxyTurns 算；重新部署走同一个 action） */
   const claimMining = useCallback((nodeId: string, fleetId: string) => {
@@ -603,6 +612,8 @@ export function useGameState() {
     // 船坞与造舰（V1.5 §8.2 / §8.3：船坞建筑在殖民地页签建造，造舰在机库页签的船坞面板下单）
     enqueueBuild,
     cancelBuild,
+    // 舰队战损补充（v11：机库·编队的「补充」按钮）
+    replenishFleet,
     // 星产与开采（M1-C）
     claimMining,
     recallMining,

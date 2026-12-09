@@ -1,5 +1,5 @@
 import type { GameState, GameAction, Mothership } from '@/types/game';
-import type { BattleAction, BattleFleet, BattleSettlement, BattleState, ShipCardId } from '@/types/battle';
+import type { BattleAction, BattleFleet, BattleFleetContribution, BattleSettlement, BattleState, ShipCardId } from '@/types/battle';
 import { getMaterialName } from '@/data/materialNames';
 import { lostShipEntries, lostShipsText } from '@/lib/battle/rewards';
 import { createInitialMiningState } from '@/lib/mining/miningTurn';
@@ -49,6 +49,14 @@ import { pushGoldLog } from '@/lib/turn/goldLog';
 import { clampRep } from '@/lib/turn/reputation';
 import { lairDisplayName, readyExpedition, tickExpedition } from '@/lib/battle/expedition';
 import { canAddShip, canDeleteFleet, canRemoveShip, canRenameFleet, canToggleDefending, isFleetOnExpedition } from '@/lib/battle/hangar';
+import {
+  attributeLosses,
+  defenseContributions,
+  replenishPlan,
+  restoreLostShips,
+  splitByFleet,
+  tickReinforcements,
+} from '@/lib/battle/replenish';
 import { buildRefund, buildCost, canCancelBuild, canEnqueue, enqueueBuild } from '@/lib/battle/shipyard';
 import {
   BOUNTY_REST_TURNS,
@@ -71,6 +79,8 @@ import {
   canUseFleetForMining,
   MINING_RAID_ENEMY_NAME,
   abandonSite,
+  canAbandonSite,
+  canRecallGarrison,
   canStartDeploy,
   canStartRescue,
   findMiningAssignment,
@@ -139,6 +149,8 @@ export function createInitialGameState(): GameState {
     // 船坞与科技（V1.5 §8.2 / §8.3）：造船队列初始为空。
     // ⚠ 这个初值必须与 lib/save.ts 的 stateFromSave 兜底**逐一一致**（都是 []）。
     buildQueue: [],
+    // 舰队战损补充（v11）：没有在途补给（旧档兜底同为 []）。
+    reinforcements: [],
     // ===== 银河雇佣兵协会（v9，字段地基：暂时没有任何读写方）=====
     // 初值与 lib/save.ts 的 stateFromSave 兜底**逐一一致**，但**这里必须是新建的字面量**：
     //   空批次（batchTurn 0 = 还没生成过）+ 空榜单 + 空进行中 + 空冷却表。
@@ -177,27 +189,69 @@ function withEventLog(state: GameState, event: string, detail: string): GameStat
 }
 
 /**
- * 把永久损失的舰从卡库与所有舰队移除（返回新数组，不改传入的数组/对象）。
- * 引擎的 `lost` 是**按艘**的列表：同型舰被击毁几艘就出现几次，故这里一次只移除**一份**
- * （卡库移除一份、舰队里也移除一份）——同型多艘时"损失几艘就少几艘"。
+ * 把永久损失的舰从卡库与**指定来源舰队**移除（返回新数组，不改传入的数组/对象）。
+ * 引擎的 `lost` 是**按艘**的列表：同型舰被击毁几艘就出现几次。
+ *
+ * ⚠ 旧实现是"找第一支含该 id 的舰队删一份"—— 同型卡在两支舰队时会**扣错队**（用户 2026-12 报障）。
+ *   现在改成按 `fleetId` 精确扣：调用方（END_BATTLE）用 `replenish.attributeLosses` 把损失按
+ *   `battle.fleetContributions` 归到来源舰队，这里只认 `fleetId`：
+ *   · 卡库：照旧按份移除（卡库是"拥有什么"的唯一真值）；
+ *   · 舰队：**只从指定 fleetId 扣**，并把损失的 id 追加进该队 `lostShips`（补给队列的输入）。
  * 未被击毁的舰一律留在卡库与舰队里（V1.5 §1.1 / §11 第 6 条：全数带回）。
  */
 function removeLostShips(
   cardLibrary: ShipCardId[],
   fleets: BattleFleet[],
-  lost: ShipCardId[],
+  lostByFleet: ReadonlyArray<{ fleetId: string; cardIds: ShipCardId[] }>,
+  /** 全部永久损失（**卡库按份移除的唯一依据**；缺省 = lostByFleet 摊出来的那份）。
+   *  为什么要单独传：归属信息缺失（战斗对象没有 `fleetContributions`，如旧档 / 手搓测试）时，
+   *  舰队侧无法精确扣，但**卡库仍必须按份扣掉** —— 不能因为"不知道是谁的"就让损失凭空消失。 */
+  lost: readonly ShipCardId[] = lostByFleet.flatMap((x) => x.cardIds),
 ): { cardLibrary: ShipCardId[]; fleets: BattleFleet[] } {
   const lib = cardLibrary.slice();
-  const next = fleets.map((f) => ({ ...f, shipIds: f.shipIds.slice() }));
+  // ① 卡库：按份移除（每份损失一张卡）
   for (const id of lost) {
     const li = lib.indexOf(id);
     if (li >= 0) lib.splice(li, 1);
-    for (const f of next) {
-      const fi = f.shipIds.indexOf(id);
-      if (fi >= 0) { f.shipIds.splice(fi, 1); break; }
+  }
+  // ② 舰队：**只从来源 fleetId 扣**，并把损失的 id 追加进该队 lostShips
+  const next = fleets.map((f) => ({
+    ...f,
+    shipIds: f.shipIds.slice(),
+    lostShips: (f.lostShips || []).slice(),
+  }));
+  for (const { fleetId, cardIds } of lostByFleet) {
+    const fleet = next.find((f) => f.id === fleetId);
+    if (!fleet) continue;                // 舰队已不存在：没有地方记战损（卡库已在 ① 扣过）
+    for (const id of cardIds) {
+      const fi = fleet.shipIds.indexOf(id);
+      if (fi >= 0) fleet.shipIds.splice(fi, 1);
+      fleet.lostShips.push(id);
     }
   }
   return { cardLibrary: lib, fleets: next };
+}
+
+/**
+ * 本场战斗的**战损归属**（运行期，挂在 `battle.fleetContributions` 上，不进存档）。
+ *  · 出征 = `state.expedition.fleetId`；
+ *  · 殖民地防守（掠夺）= 所有带防守标签的舰队（顺序 = 舰队顺序 → 队内顺序，与 raidDefensePool 一致）；
+ *  · 其它（直接 START_BATTLE 的测试/兜底）= 按参战编制贪心拆回各舰队。
+ * ⚠ 悬赏战 / 矿区战各自在它们的 action 里显式写归属（那里知道是哪支队），不走本函数。
+ */
+function contributionsForBattle(
+  state: GameState,
+  kind: 'expedition' | 'defense',
+  fleet: ShipCardId[],
+): BattleFleetContribution[] {
+  if (kind === 'defense') {
+    const defense = defenseContributions(state);
+    return defense.length > 0 ? defense : splitByFleet(state.fleets, fleet);
+  }
+  const exFleetId = state.expedition ? state.expedition.fleetId : null;
+  const exFleet = exFleetId ? state.fleets.find((f) => f.id === exFleetId) : undefined;
+  if (exFleet) return [{ fleetId: exFleet.id, cardIds: fleet.slice() }];
+  return splitByFleet(state.fleets, fleet);
 }
 
 /** 把玩家的一个战斗动作应用到场上的战斗。
@@ -375,15 +429,28 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     case 'CREATE_BATTLE_FLEET': {
       // 舰队数量不限；名字缺省按现有数量派生（舰队 1、舰队 2…，V1.5 §10.1）
       const name = action.name || `舰队 ${state.fleets.length + 1}`;
-      const fleet: BattleFleet = { id: createUid('fleet'), name, shipIds: [], defending: false };
+      const fleet: BattleFleet = { id: createUid('fleet'), name, shipIds: [], defending: false, lostShips: [] };
       return { ...state, fleets: [...state.fleets, fleet] };
     }
 
-    case 'DELETE_BATTLE_FLEET':
+    case 'DELETE_BATTLE_FLEET': {
       // 出征中的舰队不能删：删了会让这次出征指向一支不存在的舰队，倒计时停在 0 回合永不开战（P3 遗留的空档）。
       // 判定与机库 UI 的禁用提示共用同一个纯函数（lib/battle/hangar.canDeleteFleet），不在这里再写一份。
       if (!canDeleteFleet(state, action.fleetId).ok) return state;
-      return { ...state, fleets: state.fleets.filter((f) => f.id !== action.fleetId) };
+      // 该队名下的**在途补给**一并清掉，卡退回卡库（舰队没了，补给没有收件人）。
+      // （正常情况下出征/驻守中的舰队本来就删不掉，这条是数据自愈 / 读档残留的兜底。）
+      const pending = state.reinforcements.filter((r) => r.fleetId === action.fleetId);
+      const returned = pending.flatMap((r) => r.cardIds);
+      const cardLibrary = returned.length > 0 ? [...state.cardLibrary, ...returned] : state.cardLibrary;
+      const next: GameState = {
+        ...state,
+        fleets: state.fleets.filter((f) => f.id !== action.fleetId),
+        reinforcements: state.reinforcements.filter((r) => r.fleetId !== action.fleetId),
+        cardLibrary,
+      };
+      if (returned.length === 0) return next;
+      return withEventLog(next, '舰队删除', `舰队已删除：在途补给 ${returned.length} 艘退回卡库`);
+    }
 
     case 'RENAME_BATTLE_FLEET':
       // 改名同属"编成/操作"：出征中的舰队不许动。
@@ -408,7 +475,17 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       // ③ 每队编制上限 30 艘（唯一数值来源 data/battle/tuning.ts 的 fleetSize）
       // 三条都走同一份纯函数（机库 UI 的禁用提示读的就是它），reducer 不重写判定。
       if (!canAddShip(state, fleetId, shipId).ok) return state;
-      return { ...state, fleets: withFleetShipIds(state.fleets, fleetId, [...fleet.shipIds, shipId]) };
+      // 手动核销（用户 2026-12 口径）：这队战损里正好有同型 → 划掉一份，避免之后又补给一艘同型
+      // （否则"自己手动补了一艘"和"补给队列又补一艘"会重复）。
+      const lost = fleet.lostShips || [];
+      const hit = lost.indexOf(shipId);
+      const lostShips = hit >= 0 ? [...lost.slice(0, hit), ...lost.slice(hit + 1)] : lost;
+      return {
+        ...state,
+        fleets: state.fleets.map((f) => (
+          f.id === fleetId ? { ...f, shipIds: [...f.shipIds, shipId], lostShips } : f
+        )),
+      };
     }
 
     case 'REMOVE_SHIP_FROM_FLEET': {
@@ -465,7 +542,12 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       //   并把 miningBattleId 留成孤儿。下一回合出征仍会自动开战（planBattleTurn 幂等）。
       if (state.battle) return state;
       const created = createBattle({ seed: action.seed, bossId: action.bossId, bodyHp: playerBodyHp(BODY_HP, state.ships[0]?.colony) });
-      const battle: BattleState = { ...created, player: { ...created.player, pool: action.fleet.slice() } };
+      const battle: BattleState = {
+        ...created,
+        player: { ...created.player, pool: action.fleet.slice() },
+        // 战损归属（运行期）：END_BATTLE 按它把永久损失精确写回来源舰队
+        fleetContributions: contributionsForBattle(state, action.kind, action.fleet),
+      };
       // 防守战（kind='defense'，目标恒为掠夺队 'raid'）开打即"阶段 B 已处理"：把待战倒计时收掉
       // （END_BATTLE 还会再收一次，两处幂等）。出征战不动 raid 字段。
       const raid = action.kind === 'defense' ? { ...state.raid, arrivedTurns: 0, arrived: true } : state.raid;
@@ -498,7 +580,12 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       const ready = readyRaidBattle(state);
       if (!ready) return state;
       const created = createBattle({ seed: Date.now(), bossId: 'raid', bodyHp: playerBodyHp(BODY_HP, state.ships[0]?.colony) });
-      const battle: BattleState = { ...created, player: { ...created.player, pool: ready.fleet.slice() } };
+      const battle: BattleState = {
+        ...created,
+        player: { ...created.player, pool: ready.fleet.slice() },
+        // 掠夺是**多队合并池**：归属按 `raidDefensePool` 的同一顺序（舰队顺序 → 队内顺序）拆开
+        fleetContributions: defenseContributions(state),
+      };
       // 开战即离开待战窗口（免疫期在 END_BATTLE 收尾时给：打赢 / 打输 / 自动失败三条路都一样）
       return { ...state, battle, raid: { ...state.raid, arrivedTurns: 0, arrived: true } };
     }
@@ -538,9 +625,17 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       const raidWin = isRaid && battle.winner === 'player';
       // 第一场的参战编制：**必须在移除永久损失之前**取 —— 2 支掠夺队连打第二场时用它筛出幸存舰
       const raidPoolBefore = raidWin ? raidDefensePool(state) : [];
-      // 永久损失写回：**无论胜负**，被击毁的舰都从卡库与所有舰队一并移除；未被击毁的一律带回
-      // （V1.5 §1.1 / §11 第 6 条）。
-      const { cardLibrary, fleets } = removeLostShips(state.cardLibrary, state.fleets, battle.player.lost);
+      // 永久损失写回：**无论胜负**，被击毁的舰都从卡库与**来源舰队**精确移除：
+      //   · 归属先由 `replenish.attributeLosses` 按 `battle.fleetContributions` 摊到各队
+      //     （多队合并池 = 殖民地防守；同型卡在两队时旧实现会扣错队，2026-12 修）；
+      //   · 各队被扣掉的舰同时记进它的 `lostShips`（「补充」按钮的输入）。
+      // 未被击毁的一律带回（V1.5 §1.1 / §11 第 6 条）。
+      const { cardLibrary, fleets } = removeLostShips(
+        state.cardLibrary,
+        state.fleets,
+        attributeLosses(battle.fleetContributions, battle.player.lost),
+        battle.player.lost,
+      );
       const base: GameState = { ...state, cardLibrary, fleets };
 
       // ---------------- 悬赏战收尾（阶段 1；**结算唯一入口**，别在别处再判一次） ----------------
@@ -659,6 +754,8 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
             const nextBattle: BattleState = {
               ...created,
               player: { ...created.player, pool: nextFleet },
+              // 第二场仍是**多队合并池**（第一场幸存舰按舰队顺序拆回；同型可互换，份数守恒）
+              fleetContributions: splitByFleet(base.fleets, nextFleet),
             };
             return {
               ...base,
@@ -837,7 +934,11 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       // 建场收在 `lib/battle/bountyBattle.createBountyBattle`：engine 的敌表是脚本生成的
       // （只有老巢 + 掠夺队），雇佣兵敌人（m05）不在里面，需要那一层按 id 补血量与卡池。
       // ⚠ 敌方 id 由 `bountyEnemyId` 给（头目档走具名占位常量），reducer 不写死任何敌人。
-      const battle = createBountyBattle(bountyEnemyId(def), fleet.shipIds, Date.now(), playerBodyHp(BODY_HP, state.ships[0]?.colony));
+      // 战损归属（运行期）：悬赏战 = 出击的那一支舰队（END_BATTLE 按它精确扣）。
+      const battle: BattleState = {
+        ...createBountyBattle(bountyEnemyId(def), fleet.shipIds, Date.now(), playerBodyHp(BODY_HP, state.ships[0]?.colony)),
+        fleetContributions: [{ fleetId: fleet.id, cardIds: fleet.shipIds.slice() }],
+      };
       // `bountyBattleId` 是**运行期字段**（不进存档）：只回答"这场仗算哪条委托"，
       // 有没有战斗一律读 `battle`（`battleBoard`）。
       return { ...state, battle, bountyBattleId: def.id };
@@ -930,6 +1031,9 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     }
 
     case 'RECALL_MINING': {
+      // 守卫（唯一判据 = miningTurn.canRecallGarrison）：**矿点正在开战时不许召回** ——
+      // 2026-12 用户实测：矿区防守战打到一半还能把驻守舰队抽走 ✗。UI 的按钮可用性读同一份。
+      if (!canRecallGarrison(state, action.nodeId).ok) return state;
       return { ...state, mining: recallGarrison(state.mining, action.nodeId) };
     }
 
@@ -940,6 +1044,8 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       // H5：**在途期间不能弃占**（占点 / 重新部署舰队还在路上，与出征"在途不可取消"同口径）。
       // UI 侧同一判据：miningView 在 deploying 状态不渲染「弃占」按钮。
       if (site.state === 'deploying') return state;
+      // 开战中同样不许弃占（与召回同一份战斗判据）
+      if (!canAbandonSite(state, action.nodeId).ok) return state;
       const def = getPlanetGoodByNode(action.nodeId);
       return {
         ...state,
@@ -1077,7 +1183,12 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
             const raid = asMiningRaidBattle(created);
             next = {
               ...next,
-              battle: { ...raid, player: { ...raid.player, pool: fleet.shipIds.slice() } },
+              battle: {
+                ...raid,
+                player: { ...raid.player, pool: fleet.shipIds.slice() },
+                // 战损归属（运行期）：矿区防守 / 清剿战 = 该矿点那一支舰队
+                fleetContributions: [{ fleetId: fleet.id, cardIds: fleet.shipIds.slice() }],
+              },
               miningBattleId: req.nodeId,
               miningBattleKind: req.kind,
             };
@@ -1130,8 +1241,12 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       const item = state.buildQueue[action.index];
       const refund = buildRefund(item);
       const buildQueue = state.buildQueue.filter((_x, i) => i !== action.index);
+      // 取消的是**补单** → 把这张卡退回该队 `lostShips`（否则这次战损就凭空消失了）
+      const fleets = item.replenishFor
+        ? restoreLostShips(state.fleets, item.replenishFor, [item.cardId])
+        : state.fleets;
       const ship = state.ships[0];
-      if (!ship) return { ...state, buildQueue };
+      if (!ship) return { ...state, buildQueue, fleets };
       // 返还按**实付成本**（item.cost）算：金币 ×0.4、合金与原料 ×0.7，与殖民地取消建造同口径
       const next: Mothership = { ...ship, materials: { ...(ship.materials || {}) } };
       for (const [matId, amount] of Object.entries(refund.materials)) {
@@ -1141,8 +1256,65 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       next.gold += refund.gold;
       // ⚠ pushGoldLog 必须在金币改完之后调（它读当前金币当 balanceAfter，AGENTS-附录.md 10.2）
       if (refund.gold) pushGoldLog(next, state.turn, refund.gold, '取消造舰返还');
-      return { ...state, ships: [next, ...state.ships.slice(1)], buildQueue };
+      return { ...state, ships: [next, ...state.ships.slice(1)], buildQueue, fleets };
     }
+
+    // ==================== 舰队战损补充（saveVersion 11） ====================
+    // 判定唯一真值 = lib/battle/replenish.replenishPlan（机库「补充」按钮的可用性读的也是它）。
+    // 本分支只做"扣资源 + 逐张入队 + 从 lostShips 扣掉已入队的那些 + 写事件"。
+    case 'REPLENISH_FLEET': {
+      const fleet = state.fleets.find((f) => f.id === action.fleetId);
+      const plan = replenishPlan(state, action.fleetId);
+      if (!fleet || !plan.ok) {
+        return withEventLog(state, '舰队补充被拒', plan.ok ? '找不到这支队（可能已被删除）' : plan.reason);
+      }
+      const ship = state.ships[0];
+      if (!ship) return state;                    // plan 已经挡住"没有母舰"，这里只是类型收窄
+      // ① 扣费：走 lib/turn/resourceCost 的 payCost（与 ENQUEUE_BUILD 同一套，不另写扣费）。
+      //    一次补多艘 → 汇总一条金币流水（逐艘记会把事件/流水刷爆）。
+      const next: Mothership = { ...ship, materials: { ...(ship.materials || {}) } };
+      payCost(next, ship.colony, flattenCost(plan.cost));
+      if (plan.cost.gold) {
+        pushGoldLog(next, state.turn, -plan.cost.gold, `补充舰队（${fleet.name} ×${plan.enqueue.length} 艘）`);
+      }
+      // ② 逐张入队，并打上 `replenishFor`（完工后由 useTurn 走补给投递，而不是直接进卡库）
+      const withShips: GameState = { ...state, ships: [next, ...state.ships.slice(1)] };
+      let queue = state.buildQueue;
+      for (const cardId of plan.enqueue) {
+        queue = enqueueBuild(withShips, queue, cardId, action.fleetId).queue;
+      }
+      // ③ 从 lostShips 里**按顺序**扣掉已入队的那几份（同型逐份；跳过的留在清单里下次再补）
+      const budget = new Map<ShipCardId, number>();
+      for (const cardId of plan.enqueue) budget.set(cardId, (budget.get(cardId) || 0) + 1);
+      const fleets = state.fleets.map((f) => {
+        if (f.id !== action.fleetId) return f;
+        const keep: ShipCardId[] = [];
+        for (const cardId of f.lostShips || []) {
+          const left = budget.get(cardId) || 0;
+          if (left > 0) { budget.set(cardId, left - 1); continue; }
+          keep.push(cardId);
+        }
+        return { ...f, lostShips: keep };
+      });
+      return {
+        ...withShips,
+        buildQueue: queue,
+        fleets,
+        eventLog: [
+          {
+            id: createUid('replenish'),
+            turn: state.turn,
+            event: '舰队补充',
+            detail: `补充舰队：排队 ${plan.enqueue.length} 艘（跳过 ${plan.skipped.length} 艘）`,
+          },
+          ...state.eventLog,
+        ].slice(0, EVENT_LOG_LIMIT),
+      };
+    }
+
+    case 'TICK_REINFORCEMENTS':
+      // 唯一真值 = lib/battle/replenish.tickReinforcements（travel 倒计时 / hold 到货 / 舰队没了退卡库）。
+      return tickReinforcements(state);
 
     default:
       // 未处理的 action **不许静默消失**（用户 2026-08 排查"派了 action 却什么都没发生"，

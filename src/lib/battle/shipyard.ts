@@ -153,6 +153,11 @@ export interface BuildQueueItem {
   turnsLeft: number;
   /** 下单时实付的造价（取消排队时按它返还） */
   cost: { gold: number; alloy: number; materials: Record<string, number> };
+  /** **这一项是给哪支舰队补的**（舰队 id；缺省 = 普通订单）。
+   *  来源 = `REPLENISH_FLEET`（舰队战损补充，存档 v11）。完工时由
+   *  `lib/battle/replenish.deliverCompletedBuild` 决定"立即入队 / 矿点运输 / 待命"，
+   *  而不是直接进卡库；取消 / 拆坞作废时把这张卡退回该队 `lostShips`。 */
+  replenishFor?: string;
 }
 
 /** 建造队列的整体视图（UI 直接渲染） */
@@ -184,6 +189,9 @@ export interface BuildQueueRow {
   /** 本项的总工期（= buildTurns(cardId)），供进度显示 */
   totalTurns: number;
   tone: 'building' | 'waiting';
+  /** 补单的**目标舰队名**（`BuildQueueItem.replenishFor` 查 `state.fleets` 得到；普通订单为 undefined）。
+   *  ⚠ 唯一查询点在本文件：UI 只渲染「补给·<舰队名>」徽章，**不许自己从 state 里查名字**。 */
+  replenishForName?: string;
 }
 
 /**
@@ -293,8 +301,10 @@ export function isEnemySeries(card: ShipCardDef): boolean {
   return ENEMY_SERIES.includes(card.series);
 }
 
-/** 玩家能不能造这张卡（敌方系列 PvE 专属、衍生单位为 token —— 两者都不进卡库） */
-function isBuildableCard(card: ShipCardDef): boolean {
+/** 玩家能不能造这张卡（敌方系列 PvE 专属、衍生单位为 token —— 两者都不进卡库）。
+ *  ⚠ 导出给 `lib/battle/replenish` 用（战损里"缴获的敌方战舰无法建造"那条跳过原因读它），
+ *    **仍是唯一判据**：`canBuild` / `shipyardView` 与舰队补充三处共用这一份。 */
+export function isBuildableCard(card: ShipCardDef): boolean {
   if (card.token) return false;
   if (isEnemySeries(card)) return false;
   return true;
@@ -613,11 +623,13 @@ function enqueueStartsNow(state: GameState, queue: BuildQueueItem[]): boolean {
 /**
  * 把一项加进队列（reducer 用）：已开工位有空则直接开工，否则排队。
  * 返回 { queue, started }（新数组，不改传入数组）。
+ * `replenishFor` = 这一项是给哪支舰队补的（舰队战损补充；缺省 = 普通订单）。
  */
 export function enqueueBuild(
   state: GameState,
   queue: BuildQueueItem[],
   cardId: ShipCardId,
+  replenishFor?: string,
 ): { queue: BuildQueueItem[]; started: boolean } {
   const cost = buildCost(cardId, state.ships[0]?.colony);
   const full = { gold: cost.gold || 0, alloy: cost.alloy || 0, materials: { ...(cost.materials || {}) } };
@@ -627,6 +639,8 @@ export function enqueueBuild(
     active: started,
     turnsLeft: buildTurns(cardId),
     cost: full,
+    // 只在该项真的是补给时写字段（普通订单保持"没有这个键"的形状，存档里不会多一行 null）
+    ...(replenishFor ? { replenishFor } : {}),
   };
   return { queue: [...queue, item], started };
 }
@@ -659,8 +673,9 @@ export function buildRefund(item: BuildQueueItem): { gold: number; alloy: number
  *   · 同时建造 **2 艘**（`MAX_CONCURRENT_BUILDS`）；排队项在同时位空出时**依次补位**；
  *   · 本回合新开工的那一项**不扣本回合的工期**（工期还没走），故只用 `turnsLeft - 1` 跑一遍：
  *     开工后的第一个回合末才减 1，`turnsLeft` 正好等于"还剩几回合"；
- *   · 完工项**从队列移除**，卡 id 收进 `completed`（由调用方写进 `cardLibrary` —— 卡库才是
- *     "玩家拥有什么"的唯一真值）；
+ *   · 完工项**从队列移除**，整项收进 `completed`（**不是卡 id** —— 调用方要据此区分"普通订单"与
+ *     "舰队战损补给"，后者走 `lib/battle/replenish.deliverCompletedBuild` 而不是直接进卡库）；
+ *     普通订单由调用方把 `item.cardId` 写进 `cardLibrary` —— 卡库才是"玩家拥有什么"的唯一真值；
  *   · **`dockLv === 0` → 队列里的一切（在造 + 排队）一律作废**：从队列移除并塞进 `cancelled`，
  *     由调用方按**现有的取消返还**（`buildRefund` → `refundFromPaid`，与 CANCEL_BUILD 同一份）退料
  *     —— 2026-10 用户裁定：拆光船坞后在建订单**不许照常完工**（否则拆坞等于白嫖剩余产能）。
@@ -674,13 +689,13 @@ export function advanceQueue(
   /** 本局同时建造数上限（唯一真值 = `maxConcurrentBuilds(state)`；由 `useTurn` 传入）。
    *  缺省用基础值，仅方便纯逻辑测试；**生产路径必须传**，否则 B38 会"显示 3 格实际 2 格"。 */
   maxConcurrent = MAX_CONCURRENT_BUILDS,
-): { queue: BuildQueueItem[]; completed: ShipCardId[]; cancelled: BuildQueueItem[] } {
+): { queue: BuildQueueItem[]; completed: BuildQueueItem[]; cancelled: BuildQueueItem[] } {
   // ① 船坞没了 → 全部作废（退料交给调用方，复用 buildRefund，不在这里算比例）
   if (dockLv <= 0) {
     return { queue: [], completed: [], cancelled: queue.slice() };
   }
 
-  const completed: ShipCardId[] = [];
+  const completed: BuildQueueItem[] = [];
   const afterTick: BuildQueueItem[] = [];
   for (const item of queue) {
     if (!item.active) {
@@ -688,7 +703,7 @@ export function advanceQueue(
       continue;
     }
     const turnsLeft = Math.max(0, item.turnsLeft - 1);
-    if (turnsLeft <= 0) completed.push(item.cardId);
+    if (turnsLeft <= 0) completed.push(item);
     else afterTick.push({ ...item, turnsLeft });
   }
 
@@ -708,8 +723,10 @@ export function advanceQueue(
 
 // ---------------- 渲染模型 ----------------
 
-function queueRow(item: BuildQueueItem, index: number): BuildQueueRow {
+function queueRow(item: BuildQueueItem, index: number, fleets: GameState['fleets']): BuildQueueRow {
   const card = defOf(item.cardId);
+  // 补单目标舰队名：**唯一查询点**（UI 只渲染徽章，不许自己从 state.fleets 里查）
+  const fleet = item.replenishFor ? fleets.find((f) => f.id === item.replenishFor) : undefined;
   return {
     index,
     cardId: item.cardId,
@@ -720,6 +737,7 @@ function queueRow(item: BuildQueueItem, index: number): BuildQueueRow {
     turnsLeft: item.turnsLeft,
     totalTurns: buildTurns(item.cardId),
     tone: item.active ? 'building' : 'waiting',
+    ...(fleet ? { replenishForName: fleet.name } : {}),
   };
 }
 
@@ -736,7 +754,7 @@ export function queueView(state: GameState): BuildQueueView {
   const building: BuildQueueRow[] = [];
   const waiting: BuildQueueRow[] = [];
   queue.forEach((item, index) => {
-    const row = queueRow(item, index);
+    const row = queueRow(item, index, state.fleets);
     if (item.active) building.push(row);
     else waiting.push(row);
   });

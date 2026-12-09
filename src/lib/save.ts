@@ -3,6 +3,7 @@
 // 旧存档兼容补丁集中在 migrateSave（由 gameReducer 的 LOAD_SAVE 统一调用）。
 
 import type { GameState, SaveData, Mothership } from '@/types/game';
+import type { BattleFleet } from '@/types/battle';
 import { FACTIONS, POLICY_EFFECTS, refreshFactionPrices } from '@/data/factions';
 import { normalizeMining } from '@/lib/mining/miningTurn';
 import { createGalaxyState } from '@/data/galaxy/nodes';
@@ -51,8 +52,18 @@ export const BGM_MUTED_KEY = 'bgm_muted';
  *     ⚠ 同样**只新增字段、不改任何既有字段的结构与语义** → **无需 v8→v9 结构迁移**：
  *       老档缺这两项由 stateFromSave **字段级**兜底成空板 / 空对象（= 没有悬赏、没有清剿记录，
  *       与"旧档不该凭空多出一批委托、也不该凭空多出一条冷却"一致）。
- *     ⚠ 本版只让字段**先存在**，暂时没有任何读写方（业务逻辑在后续步骤接入）。 */
-export const SAVE_VERSION = 10;
+ *     ⚠ 本版只让字段**先存在**，暂时没有任何读写方（业务逻辑在后续步骤接入）。
+ *  10：星产与开采（`mining`：10 个矿点状态 + 星产库存）。旧档兜底 = 全新初始态
+ *      （`normalizeMining`，全未占有 / 库存全 0）。
+ *  11：**舰队战损补充**。三处形状变化（都只新增字段、不改既有字段的语义）：
+ *      · `BattleFleet.lostShips`（可选；旧档逐队兜底成 `[]` = 没有战损）；
+ *      · `BuildQueueItem.replenishFor`（可选；缺省 = 普通订单，旧档队列天然满足）；
+ *      · `GameState.reinforcements`（在途补给；旧档兜底成 `[]` = 没有在途补给）。
+ *      → **无需结构迁移**：老档缺这三项一律由 `stateFromSave` 补默认值；
+ *        `migrateSave` 里只做一次**幂等自愈**（给手搓/半旧对象补同形默认值），
+ *        真正的兜底点仍然只有 `stateFromSave` 一处（AGENTS 第四节）。
+ *      ⚠ 存档版本号升到 **11**。 */
+export const SAVE_VERSION = 11;
 // ⚠ 星产建筑（M2，B35~B44）**不升版本**：`BuildingInstance.starved` 是可选字段（老档没有 = 未停摆），
 //   而 `colony.buildings` 本来就整体入档；`ResearchTech.costGoods` / `BuildingDef.costGoods` 是纯数据字段。
 //   与 `Stock.delisted / restructures` 同规矩：旧档缺字段即"从未停摆过"，stateFromSave 不需要迁移分支。
@@ -110,6 +121,8 @@ export function buildSaveData(prev: GameState): SaveData {
     //   （「直接放事件记录好了哇，打赢也一样」），旧档里残留的同名键在 stateFromSave 里被**忽略**。
     // 船坞与科技（v4）：造船队列
     buildQueue: prev.buildQueue,
+    // 舰队战损补充（v11）：在途补给（整体带出；字段增减只改 types 与兜底）
+    reinforcements: prev.reinforcements,
     // 银河雇佣兵协会（v9）：整体带出，不逐字段展开（字段增减只改 types + 兜底）
     bounties: prev.bounties,
     lairClearedTurn: prev.lairClearedTurn,
@@ -184,7 +197,9 @@ export function stateFromSave(d: Record<string, any>): GameState {
     // ⚠ 这里的 5 个默认值必须与 gameReducer.createInitialGameState 的初值**逐一一致**（尤其 battle: null）。
     // ⚠ v3 的卡库**初始为空、不赠送战舰**（V1.5 §8：战舰只能靠船坞建造）。
     cardLibrary: d.cardLibrary || [],
-    fleets: d.fleets || [],
+    // v11：舰队逐队兜底 `lostShips: []`（旧档 = 没有战损）。**必须映射**而不是直接透传：
+    //   旧档的舰队对象没有这个键，若原样透传，`fleet.lostShips.length` 之类会 TypeError。
+    fleets: (d.fleets || []).map((f: BattleFleet) => ({ ...f, lostShips: f.lostShips || [] })),
     expedition: d.expedition || null,
     // 缺 raid 整键时给一份全新对象（不用模块级常量：避免和别处共享同一个可变对象）；
     // 键序保持 inTurns / arrivedTurns / immuneTurns / raiders / arrived，
@@ -203,6 +218,10 @@ export function stateFromSave(d: Record<string, any>): GameState {
     // v4 新增字段的**唯一兜底点**（v3 及更早的存档没有这个字段，一律在这里补默认值）。
     // ⚠ 这个默认值必须与 gameReducer.createInitialGameState 的初值**逐一一致**（都是 []）。
     buildQueue: d.buildQueue || [],
+    // ===== 舰队战损补充（v11 新增）=====
+    // 字段级兜底唯一一处：老档没有 reinforcements → `[]`（没有在途补给）。
+    // ⚠ 兜底必须与 gameReducer.createInitialGameState 的初值一致，但**不能共享同一个数组**。
+    reinforcements: d.reinforcements || [],
     // ===== 银河雇佣兵协会（v9 新增；`bossCooldown` 已退役 → `restUntilTurn`，属 v9 内的形状调整）=====
     // ⚠ 旧 v9 档里残留的 `bossCooldown` 键**被忽略**（不迁移、不报错）；缺 `restUntilTurn` 时兜底 0。
     // 字段级兜底在此**唯一一处**（老档没有这两项）。字面量四个键都给全：
@@ -249,7 +268,11 @@ export function stateFromSave(d: Record<string, any>): GameState {
  *    不给旧档凭空补一条战利品文案。
  *  v9：只**新增**银河雇佣兵协会的两个字段（`bounties` / `lairClearedTurn`）
  *  → **同样无需 v8→v9 结构迁移**：老档缺这两项由 stateFromSave 兜底成空板 / 空对象
- *    （读出来即"没有悬赏、没有清剿记录"），本函数没有对应分支也不该有。 */
+ *    （读出来即"没有悬赏、没有清剿记录"），本函数没有对应分支也不该有。
+ *  v11：舰队战损补充（`BattleFleet.lostShips` / `GameState.reinforcements`）
+ *  → **同样无需 v10→v11 结构迁移**：字段级兜底在 stateFromSave（逐队 `lostShips: []`、整体
+ *    `reinforcements: []`）。本函数只做一次**幂等自愈**（也照顾不经过 stateFromSave 的直接调用），
+ *    不改变任何既有字段的语义。 */
 export function migrateSave(loaded: GameState): GameState {
   // 兼容旧存档：补充破产/饥荒/叛乱字段（这几个字段不在 stateFromSave 的清单里，故仍需在此兜底）
   if (loaded.ships) {
@@ -282,5 +305,9 @@ export function migrateSave(loaded: GameState): GameState {
       } : s.colony,
     }));
   }
+  // v11：舰队战损补充。**幂等**补齐（正常读档已在 stateFromSave 做过；这里兼顾直接调用本函数
+  // 的脚本/手搓状态），不改任何既有字段的语义。
+  loaded.reinforcements = loaded.reinforcements || [];
+  loaded.fleets = (loaded.fleets || []).map((f) => ({ ...f, lostShips: f.lostShips || [] }));
   return loaded;
 }

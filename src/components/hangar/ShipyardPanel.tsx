@@ -99,6 +99,11 @@ function QueueRow({
             </span>
           </span>
           <span className="mt-0.5 block text-[10.5px] text-slate-400">
+            {row.replenishForName ? (
+              <span className="mr-1 rounded border border-cyan-700/70 bg-cyan-900/30 px-1 text-[9.5px] font-bold text-cyan-300">
+                补给·{row.replenishForName}
+              </span>
+            ) : null}
             {row.tone === 'building'
               ? `在建 · 还剩 ${row.turnsLeft} 回合（共 ${row.totalTurns} 回合）`
               : `排队中 · 轮到它之后还需 ${row.totalTurns} 回合`}

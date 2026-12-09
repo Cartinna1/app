@@ -175,6 +175,8 @@ interface GameScreenProps {
   // ===== 机库（V1.5 §10.1：卡库 / 舰队 / 编成）只接「机库」页签 =====
   /** 删除一支舰队（DELETE_BATTLE_FLEET；出征中的舰队由 reducer 守卫拦住） */
   onDeleteBattleFleet: (fleetId: string) => void;
+  /** 舰队战损补充（REPLENISH_FLEET；校验/扣费/入队全在 reducer 的 replenishPlan 链路里） */
+  onReplenishFleet: (fleetId: string) => void;
   onRenameBattleFleet: (fleetId: string, name: string) => void;
   onAddShipToFleet: (fleetId: string, shipId: ShipCardId) => void;
   onRemoveShipFromFleet: (fleetId: string, shipId: ShipCardId) => void;
@@ -298,6 +300,7 @@ export default function GameScreen({
   onStartMiningRescue,
   onSellPlanetGoods,
   onDeleteBattleFleet,
+  onReplenishFleet,
   onRenameBattleFleet,
   onAddShipToFleet,
   onRemoveShipFromFleet,
@@ -807,6 +810,7 @@ export default function GameScreen({
               onToggleDefending={onToggleFleetDefending}
               onEnqueueBuild={onEnqueueBuild}
               onCancelBuild={onCancelBuild}
+              onReplenish={onReplenishFleet}
       onClaimMining={onClaimMining}
       onRedeployMining={onClaimMining}
       onRescueMining={onStartMiningRescue}

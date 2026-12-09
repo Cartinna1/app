@@ -13,6 +13,7 @@ import { createUid } from '@/lib/id';
 import { canEndGameTurn } from '@/lib/battle/expedition';
 import { raidSquadCount, shouldStartRaid } from '@/lib/battle/raid';
 import { advanceQueue, buildRefund, dockLevel, dockStaffed, maxConcurrentBuilds } from '@/lib/battle/shipyard';
+import { deliverCompletedBuild, restoreLostShips } from '@/lib/battle/replenish';
 import { pushGoldLog } from '@/lib/turn/goldLog';
 import type { Mothership } from '@/types/game';
 import { BATTLE_CARDS } from '@/data/battle/cards';
@@ -42,6 +43,8 @@ export function useTurn(
     | Extract<GameAction, { type: 'APPLY_RAID_LOOT' }>
       // 星产与开采：每回合推进（产出 / 宽限 / 停产 / 占点抵达 / 清剿计时）
       | Extract<GameAction, { type: 'TICK_MINING' }>
+      // 舰队战损补充：在途补给每回合推进（travel 倒计时 / hold 到货）
+      | Extract<GameAction, { type: 'TICK_REINFORCEMENTS' }>
   >,
   autoSave: () => void
 ) {
@@ -108,6 +111,12 @@ export function useTurn(
     // ⚠ 排在出征自动开战**之后**：`TICK_MINING` 需要开矿区战时由 reducer 直接建场，
     //   若排在前面会把出征那场自动战斗顶掉（同一时间只允许一场战斗）。
     dispatch({ type: 'TICK_MINING' });
+
+    // ==================== 舰队战损补充：在途补给推进 ====================
+    // travel 倒计时 / hold 到货都在 lib/battle/replenish.tickReinforcements 里算（纯函数），本行只派发。
+    // ⚠ AGENTS 记载过"注释写了、派发漏了"的事故（星产 TICK_MINING 曾整行漏派）——
+    //   check-replenish.cjs 用**读源码正则**断言这一行真的存在，别删。
+    dispatch({ type: 'TICK_REINFORCEMENTS' });
 
     // ==================== 掠夺循环（V1.5 §10.2，两段窗口）====================
     // 顺序（TICK 已在上方，战斗守卫是 nextTurn 开头那条 canEndGameTurn）：
@@ -179,6 +188,8 @@ export function useTurn(
         );
         // ② 拆坞作废：按**现有取消返还**（buildRefund → refundFromPaid）退料 + 金币流水 + 事件记录
         let shipsAfterYard = ships;
+        // 拆坞作废的补单项要把卡退回该队 `lostShips`（否则战损凭空消失）
+        let fleetsAfterYard = afterColony.fleets;
         const buildCancelLogs: { id: string; turn: number; event: string; detail: string }[] = [];
         if (shipyardResult.cancelled.length > 0) {
           const head: Mothership = { ...ships[0], materials: { ...(ships[0].materials || {}) } };
@@ -191,6 +202,7 @@ export function useTurn(
             head.gold += refund.gold;
             // ⚠ pushGoldLog 必须在金币改完之后调（它读当前金币当 balanceAfter）
             if (refund.gold) pushGoldLog(head, prev.turn, refund.gold, `取消建造（${shipBuildName(item.cardId)}）`);
+            if (item.replenishFor) fleetsAfterYard = restoreLostShips(fleetsAfterYard, item.replenishFor, [item.cardId]);
             buildCancelLogs.push({
               id: createUid('build'),
               turn: prev.turn,
@@ -200,10 +212,28 @@ export function useTurn(
           }
           shipsAfterYard = [head, ...ships.slice(1)];
         }
-        // 完工的卡进 `cardLibrary` —— 卡库才是"玩家拥有什么"的唯一真值（不另存"已造列表"）。
-        const cardLibrary = shipyardResult.completed.length > 0
-          ? [...afterColony.cardLibrary, ...shipyardResult.completed]
-          : afterColony.cardLibrary;
+        // 完工投递（**唯一分流点**）：
+        //   · 普通订单 → 进 `cardLibrary`（卡库才是"玩家拥有什么"的唯一真值）；
+        //   · 补单（`replenishFor`）→ 走 lib/battle/replenish.deliverCompletedBuild：
+        //     舰队空闲 = 立即入队；驻守矿点 = travel 运输；跃迁中 = hold 待命；舰队没了/满编 = 退卡库。
+        let cardLibraryAfter = afterColony.cardLibrary;
+        let reinforcementsAfter = afterColony.reinforcements;
+        const deliveryLogs: { event: string; detail: string }[] = [];
+        const normalCompleted = shipyardResult.completed.filter((item) => !item.replenishFor);
+        for (const item of shipyardResult.completed) {
+          if (!item.replenishFor) continue;       // 普通订单在下面的 cardLibrary 汇总里落库
+          const res = deliverCompletedBuild(
+            { ...afterColony, fleets: fleetsAfterYard, cardLibrary: cardLibraryAfter, reinforcements: reinforcementsAfter },
+            item,
+          );
+          fleetsAfterYard = res.state.fleets;
+          cardLibraryAfter = res.state.cardLibrary;
+          reinforcementsAfter = res.state.reinforcements;
+          deliveryLogs.push(...res.events);
+        }
+        if (normalCompleted.length > 0) {
+          cardLibraryAfter = [...cardLibraryAfter, ...normalCompleted.map((item) => item.cardId)];
+        }
 
         // 贸易政策 / 势力价格 / 市场库存需求 / buff 清理 / 星尘集市
         const currentFid = getCurrentFactionId(shipsAfterYard[0]) || FACTIONS[0].id;
@@ -230,17 +260,25 @@ export function useTurn(
           ...market,
           buyTriggered: {},
           sellTriggered: {},
-          // 造船队列（本回合推进后的队列 + 完工入库的卡库）
+          // 造船队列（本回合推进后的队列）+ 完工入库的卡库 + 在途补给（补单投递结果）
           buildQueue: shipyardResult.queue,
-          cardLibrary,
-          // 考古日志 + 造舰完工日志 + 拆坞作废日志；与 ADD_EVENT_LOG 共用同一上限
-          eventLog: (archaeologyLogs.length > 0 || shipyardResult.completed.length > 0 || buildCancelLogs.length > 0)
+          fleets: fleetsAfterYard,
+          cardLibrary: cardLibraryAfter,
+          reinforcements: reinforcementsAfter,
+          // 考古日志 + 造舰完工 / 补给事件 + 拆坞作废日志；与 ADD_EVENT_LOG 共用同一上限
+          eventLog: (archaeologyLogs.length > 0 || shipyardResult.completed.length > 0 || buildCancelLogs.length > 0 || deliveryLogs.length > 0)
             ? [
-                ...shipyardResult.completed.map((cardId) => ({
+                ...normalCompleted.map((item) => ({
                   id: createUid('build'),
                   turn: prev.turn,
                   event: '造舰完工',
-                  detail: `战舰「${shipBuildName(cardId)}」建造完成，已进入卡库`,
+                  detail: `战舰「${shipBuildName(item.cardId)}」建造完成，已进入卡库`,
+                })),
+                ...deliveryLogs.map((e) => ({
+                  id: createUid('reinforce'),
+                  turn: prev.turn,
+                  event: e.event,
+                  detail: e.detail,
                 })),
                 ...buildCancelLogs,
                 ...archaeologyLogs.map((detail) => ({ id: createUid('arch'), turn: prev.turn, event: '考古', detail })),

@@ -217,13 +217,13 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check(MT.canStartRescue(colonyOnly, COLONY, 1).ok === false, '殖民地矿点不能清剿（没有劫掠）');
 
   // ============ ⑩ 存档 ============
-  console.log('\n=== ⑩ 存档（v10） ===');
-  check(SV.SAVE_VERSION === 10, 'SAVE_VERSION = 10', String(SV.SAVE_VERSION));
+  console.log('\n=== ⑩ 存档（v11） ===');
+  check(SV.SAVE_VERSION === 11, 'SAVE_VERSION = 11', String(SV.SAVE_VERSION));
   const gs = createInitialGameState();
   check(!!gs.mining, 'createInitialGameState 带 mining');
   const saved = SV.buildSaveData(gs);
   check(!!saved.mining, 'buildSaveData 写入 mining');
-  check(saved.saveVersion === 10, '存档版本写入 10');
+  check(saved.saveVersion === 11, '存档版本写入 11');
   const oldSave = { turn: 5, ships: [] };
   const loaded = SV.stateFromSave(oldSave);
   check(!!loaded.mining && Object.keys(loaded.mining.sites).length === 10, '旧档（无 mining）→ 兜底 10 个矿点');
@@ -352,14 +352,34 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check((tick2.mining.goods.frost_crystal || 0) > 0, 'TICK_MINING 会产星产');
   check(tick2.eventLog.some((e) => e.event === '矿点抵达'), '写「矿点抵达」事件');
 
-  // 召回
+  // 召回（先清掉上一组"矿区防守战"残留的 battle —— 那正是本组新规则要拦的东西 ✗）
+  const noBattle = { ...tick2, battle: null, miningBattleId: null, miningBattleKind: null };
   const garrisoned = {
-    ...tick2,
-    mining: { ...tick2.mining, sites: { ...tick2.mining.sites, c_polar: { ...tick2.mining.sites.c_polar, garrisonFleetId: 'fl-1' } } },
+    ...noBattle,
+    mining: { ...noBattle.mining, sites: { ...noBattle.mining.sites, c_polar: { ...noBattle.mining.sites.c_polar, garrisonFleetId: 'fl-1' } } },
   };
   const recalled = D(garrisoned, { type: 'RECALL_MINING', nodeId: 'c_polar' });
   check(recalled.mining.sites.c_polar.garrisonFleetId === null, 'RECALL_MINING 清掉驻守舰队');
   check(recalled.mining.sites.c_polar.state === 'normal', '召回后矿点仍正常（继续产）');
+
+  // ★ 新规则（2026-12 用户实测：矿区防守战打到一半还能召回 ✗）：**开战中不许召回 / 弃占**
+  const battleState = {
+    ...garrisoned,
+    battle: { bossId: 'raid', over: false },
+    miningBattleId: 'c_polar',
+    miningBattleKind: 'garrison',
+  };
+  const rGate = MT.canRecallGarrison(battleState, 'c_polar');
+  check(rGate.ok === false, '开战中 canRecallGarrison = 拒绝');
+  check(/开战/.test(rGate.reason || ''), '拒绝原因写明"矿点正在开战"', rGate.reason);
+  check(MT.canRecallGarrison(garrisoned, 'c_polar').ok === true, '对照：没在打 → 可以召回');
+  const aGate = MT.canAbandonSite(battleState, 'c_polar');
+  check(aGate.ok === false && /开战/.test(aGate.reason || ''), '开战中 canAbandonSite = 拒绝且写明原因', aGate.reason);
+  const recalledInBattle = D(battleState, { type: 'RECALL_MINING', nodeId: 'c_polar' });
+  check(recalledInBattle.mining.sites.c_polar.garrisonFleetId === 'fl-1', '开战中 RECALL_MINING 被 reducer 拦下（舰队仍驻守）');
+  const abandonedInBattle = D(battleState, { type: 'ABANDON_MINING', nodeId: 'c_polar' });
+  check(abandonedInBattle.mining.sites.c_polar.source === 'claimed', '开战中 ABANDON_MINING 被拦下（仍占有）');
+  // （视图层的"禁用 + 原因"断言放在后面 miningOverview 已定义之后 —— const 不提升）
 
   // 弃占
   const abandoned = D(recalled, { type: 'ABANDON_MINING', nodeId: 'c_polar' });
@@ -471,6 +491,16 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   };
   const view = miningOverview(viewState);
   check(Array.isArray(view.rows), 'miningOverview 返回 rows');
+  // ★ 视图层（2026-12 新规则）：矿点开战时「召回 / 弃占」按钮必须 disabled + 带原因（UI 只渲染）
+  const battleViewRow = miningOverview(battleState).rows.find((r) => r.nodeId === 'c_polar');
+  const battleRecall = battleViewRow && battleViewRow.secondary.find((s) => s.kind === 'recall');
+  check(!!battleRecall && battleRecall.disabled === true && /开战/.test(battleRecall.reason || ''),
+    '开战时「召回驻守舰队」按钮 disabled + 写明原因', JSON.stringify(battleRecall));
+  const battleAbandon = battleViewRow && battleViewRow.secondary.find((s) => s.kind === 'abandon');
+  check(!!battleAbandon && battleAbandon.disabled === true, '开战时「弃占」按钮同样禁用');
+  const calmViewRow = miningOverview(garrisoned).rows.find((r) => r.nodeId === 'c_polar');
+  const calmRecall = calmViewRow && calmViewRow.secondary.find((s) => s.kind === 'recall');
+  check(!!calmRecall && calmRecall.disabled !== true, '对照：没在打 → 「召回」按钮可用');
   check(view.rows.length >= 1, '至少列出 1 个已探明矿点', String(view.rows.length));
   check(view.rows.every((r) => !!r.stateLabel && !!r.detailText), '每行都有状态与明细文案');
   check(view.totalText.includes('已占有'), 'totalText 带已占有数量', view.totalText);

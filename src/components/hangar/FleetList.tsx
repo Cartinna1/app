@@ -25,9 +25,15 @@ interface FleetListProps {
   onCancelRename: () => void;
   onDelete: (fleetId: string) => void;
   onToggleDefending: (fleetId: string) => void;
+  /** 舰队战损补充（REPLENISH_FLEET）：按钮在「删除」旁边 */
+  onReplenish: (fleetId: string) => void;
   /** 每支队"能不能做"的原因：由调用方调 hangar.ts 的纯函数取，这里只显示 */
   deleteReason: (fleetId: string) => string;
   toggleReason: (fleetId: string) => string;
+  /** 补充的禁用原因（空串 = 可以补；判定 = lib/battle/replenish.replenishPlan） */
+  replenishReason: (fleetId: string) => string;
+  /** 战损 / 在途补给那行灰字（空串 = 不渲染；文案 = replenish.fleetReplenishNote） */
+  replenishNote: (fleetId: string) => string;
 }
 
 function FleetListBase({
@@ -44,6 +50,9 @@ function FleetListBase({
   onToggleDefending,
   deleteReason,
   toggleReason,
+  onReplenish,
+  replenishReason,
+  replenishNote,
 }: FleetListProps) {
   if (fleets.length === 0) {
     return (
@@ -59,6 +68,9 @@ function FleetListBase({
         const selected = selectedId === f.id;
         const delReason = deleteReason(f.id);
         const tglReason = toggleReason(f.id);
+        // 补充的可用性 / 原因 / 灰字：**全部来自 lib/battle/replenish**（组件不自己判）
+        const repReason = replenishReason(f.id);
+        const note = replenishNote(f.id);
         // 改名可用性与原因**直接读 FleetRow 上的字段**（= hangar.canRenameFleet 的唯一真值，
         // 由 fleetRows 一次算好）：组件不再自己调判定、也不再读别的字段冒充改名判据。
         const renReason = f.renameReason;
@@ -138,6 +150,9 @@ function FleetListBase({
               )}
             </div>
 
+            {/* 战损 / 在途补给（灰字；有才显示。文案唯一来源 = replenish.fleetReplenishNote） */}
+            {note ? <p className="mt-1 text-[10.5px] leading-relaxed text-slate-500">{note}</p> : null}
+
             {/* 操作区 */}
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <button
@@ -178,6 +193,17 @@ function FleetListBase({
               >
                 删除
               </button>
+              {/* 战损补充：**在「删除」旁边**（用户 2026-12 口径）。
+                  可用性 = replenishPlan（lib 唯一判定）；没有战损 / 开战中 / 在途 / 满编都会禁用并给原因。 */}
+              <button
+                type="button"
+                onClick={() => onReplenish(f.id)}
+                disabled={!!repReason}
+                title={repReason}
+                className="rounded-[7px] border border-emerald-600/70 bg-emerald-900/25 px-2 py-1 text-[11.5px] text-emerald-200 hover:enabled:bg-emerald-900/50 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                补充
+              </button>
             </div>
 
             {/* 不可用原因逐条写明（不是只置灰） */}
@@ -203,6 +229,12 @@ function FleetListBase({
                     : '。'}
               </p>
             )}
+
+            {/* 补充不可用的原因（**只在真的有战损时**显示，避免每支队都挂一句"没有战损"；
+                手机端没有 hover，所以行内可见而不只放 title） */}
+            {f.lostShips > 0 && repReason ? (
+              <p className="mt-1 text-[11px] leading-relaxed text-amber-400">无法补充：{repReason}</p>
+            ) : null}
           </div>
         );
       })}

@@ -112,6 +112,8 @@ function App() {
     // 船坞与造舰（V1.5 §8）：机库页签的船坞面板
     enqueueBuild,
     cancelBuild,
+    // 舰队战损补充（v11）：机库·编队的「补充」按钮
+    replenishFleet,
   claimMining,
   recallMining,
   abandonMining,
@@ -249,6 +251,7 @@ function App() {
           onStartMiningRescue={startMiningRescue}
           onSellPlanetGoods={sellPlanetGoods}
           onDeleteBattleFleet={deleteBattleFleet}
+          onReplenishFleet={replenishFleet}
           onRenameBattleFleet={renameBattleFleet}
           onAddShipToFleet={addShipToFleet}
           onRemoveShipFromFleet={removeShipFromFleet}

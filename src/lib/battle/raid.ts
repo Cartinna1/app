@@ -36,7 +36,6 @@
 
 import type { GameState } from '@/types/game';
 import type { BattleRaidState, PirateBossId, ShipCardId } from '@/types/battle';
-import { BATTLE_TUNING } from '@/data/battle/tuning';
 import { PIRATE_BOSSES } from '@/data/battle/pirates';
 import { LAIR_BOSS_IDS_FROM_NODES } from './lairIds';
 import { raidLootItems } from './rewards';
@@ -71,10 +70,10 @@ export const RAID_LOOT_GOLD_RATIO = 0.2;          // 金币 = 持有量的 20%
 export const RAID_LOOT_MATERIAL_RATIO = 1 / 3;    // 原料 = 各自持有的 1/3（四舍五入）
 //   ※ 星尘不参与损失：见下方 raidLootLoss 的 stardust 字段（恒 0）
 
-/** 防守合并池上限（= §10.1 的舰队编制上限 30，唯一来源 BATTLE_TUNING.fleetSize，勿写死 30）。
- *  ⚠ §10.2 本身**没有**给合并池上限：§10.1 风险清单建议"给合并池设上限（例如 30，与编制上限一致）"，
- *  这里就取这个与编制同源的锚点。 */
-export const RAID_POOL_CAP = BATTLE_TUNING.fleetSize;
+/** ⚠ 2026-12 用户裁定：**防守合并池不设上限**（推翻旧的"与编制上限同源的 30 艘截断"）。
+ *  理由原话：「掠夺嘛，打你老巢了，自己准备的充分无可厚非」—— 多支防守舰队**全数参战**。
+ *  引擎侧没有手牌上限（`createBattle` 只 `pool.slice()` 整份拷贝），故放开截断不需要改 DEMO/引擎。
+ *  `BATTLE_TUNING.fleetSize` 仍是**单支编队**的容量上限（每队 30 艘），两件事不许混用。 */
 
 /** 掠夺成功的**实扣**值（每项以当前持有量为上限） */
 export interface RaidLootLoss {
@@ -399,7 +398,7 @@ export function raidSquadCount(roll: number): number {
  * 顺序 = 舰队顺序 → 队内顺序（合并顺序会影响部署时的卡序，故必须确定）。
  * 出征在外的舰队不会有防守标签（互斥由 lib/battle/hangar.canToggleDefending 与
  * expedition.canStartExpedition 两个方向挡着），故这里不额外判出征。
- * 池子按 RAID_POOL_CAP 截断（见该常量的说明）。
+ * 池子**不设上限**：所有带防守标签的舰队全数参战（2026-12 用户裁定，见上方常量注释）。
  */
 export function raidDefensePool(state: GameState): ShipCardId[] {
   const pool: ShipCardId[] = [];
@@ -407,7 +406,7 @@ export function raidDefensePool(state: GameState): ShipCardId[] {
     if (!fleet.defending) continue;
     for (const id of fleet.shipIds) pool.push(id);
   }
-  return pool.length > RAID_POOL_CAP ? pool.slice(0, RAID_POOL_CAP) : pool;
+  return pool;
 }
 
 /**
@@ -481,7 +480,7 @@ export function raidBattleFleet(state: GameState, pool: ShipCardId[]): ShipCardI
     left.set(id, n - 1);
     out.push(id);
   }
-  return out.length > RAID_POOL_CAP ? out.slice(0, RAID_POOL_CAP) : out;
+  return out;
 }
 
 // ---------------- 掠夺损失 ----------------

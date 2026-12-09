@@ -20,6 +20,7 @@ import { miningOverview } from '@/lib/mining/miningView';
 import type { HangarTabId } from '@/lib/battle/hangar';
 import { expeditionView } from '@/lib/battle/expedition';
 import { dockLevel } from '@/lib/battle/shipyard';
+import { fleetReplenishNote, replenishPlan } from '@/lib/battle/replenish';
 import HangarOverviewPanel from './HangarOverview';
 import MiningSection from './MiningSection';
 import LibraryPanel from './LibraryPanel';
@@ -72,6 +73,8 @@ interface HangarTabProps {
   onEnqueueBuild: (cardId: ShipCardId) => void;
   /** 取消未开工的排队项：dispatch CANCEL_BUILD，入参是队列下标 */
   onCancelBuild: (index: number) => void;
+  /** 舰队战损补充（REPLENISH_FLEET）：校验 / 扣费 / 入队全在 reducer，UI 只传舰队 id */
+  onReplenish: (fleetId: string) => void;
   // ===== 星产与开采（M1-C）：矿点区块的五个动作 =====
   /** ⚠ **不在此卖星产**（用户 2026-12-04 裁定：机库不做贩卖，统一去「贸易」页签） */
   onClaimMining: (nodeId: string, fleetId: string) => void;
@@ -149,6 +152,7 @@ function HangarTabBase({
   onToggleDefending,
   onEnqueueBuild,
   onCancelBuild,
+  onReplenish,
   onClaimMining,
   onRedeployMining,
   onRescueMining,
@@ -212,6 +216,20 @@ function HangarTabBase({
   );
   const deleteReason = useCallback((id: string) => reasonOf(id, canDeleteFleet), [reasonOf]);
   const toggleReason = useCallback((id: string) => reasonOf(id, canToggleDefending), [reasonOf]);
+  /**
+   * 舰队补充的可用性与原因：**唯一判定 = lib/battle/replenish.replenishPlan**
+   * （reducer 的 REPLENISH_FLEET 守卫读同一份；UI 不自己判"有没有战损 / 够不够钱"）。
+   * 空串 = 可以补充；非空 = 禁用原因（手机端行内显示，不只 title）。
+   */
+  const replenishReason = useCallback((id: string) => {
+    const plan = replenishPlan(state, id);
+    return plan.ok ? '' : plan.reason;
+  }, [state]);
+  /** 每支舰队那一行灰字（`战损 3 艘待补充 · 补给在途 2 回合`；空串 = 不渲染） */
+  const replenishNote = useCallback((id: string) => fleetReplenishNote(state, id), [state]);
+  const replenish = useCallback((fleetId: string) => {
+    onReplenish(fleetId);
+  }, [onReplenish]);
   // 改名可用性与原因**不在这里再算一遍**：fleetRows 已经把 canRenameFleet 的结果落在
   // FleetRow.canRename / .renameReason 上（消除"同一判定两处派生"——用户 2026-08 报的
   // "改名怎么点都没反应"就是这条链上的重复派生造成的）。
@@ -465,6 +483,9 @@ function HangarTabBase({
               onToggleDefending={toggleDefending}
               deleteReason={deleteReason}
               toggleReason={toggleReason}
+              onReplenish={replenish}
+              replenishReason={replenishReason}
+              replenishNote={replenishNote}
             />
           </div>
           {/* 编成界面：没有舰队时给一句可执行的话（不静默留白） */}
@@ -475,6 +496,7 @@ function HangarTabBase({
                 rows={editorRows}
                 onAdd={editorAdd}
                 onRemove={editorRemove}
+                replenishNote={replenishNote(selectedFleet.id)}
               />
             </div>
           ) : (

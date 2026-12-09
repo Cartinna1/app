@@ -150,7 +150,8 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
   // 推进：白卡 1 回合 —— 第 1 次推进，两艘在建完工，两个排队项补位开工
   let adv = SY.advanceQueue(q, 3);
-  check(eq(adv.completed, ['h1', 'h1']), '第 1 回合完工 2 艘（白卡 1 回合）', JSON.stringify(adv.completed));
+  // v11：completed 改成**整项**（BuildQueueItem[]），调用方要据此区分普通订单 / 补给单
+  check(eq(adv.completed.map((it) => it.cardId), ['h1', 'h1']), '第 1 回合完工 2 艘（白卡 1 回合）', JSON.stringify(adv.completed.map((it) => it.cardId)));
   check(adv.queue.length === q.length - 2, '完工项从队列移除', String(adv.queue.length));
   check(SY.activeBuildCount(adv.queue) === 2, '补位后仍有 2 艘在建');
   check(adv.queue[0].turnsLeft === 1, '本回合新开工的不扣本回合工期（turnsLeft 仍 = 1）', String(adv.queue[0].turnsLeft));
@@ -191,7 +192,7 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   let q2 = SY.enqueueBuild(st3, [], 'h3').queue;
   check(SY.advanceQueue(q2, 2).completed.length === 0, '蓝卡开工后第 1 次推进不完工');
   q2 = SY.advanceQueue(q2, 2).queue;
-  check(eq(SY.advanceQueue(q2, 2).completed, ['h3']), '蓝卡第 2 次推进完工');
+  check(eq(SY.advanceQueue(q2, 2).completed.map((it) => it.cardId), ['h3']), '蓝卡第 2 次推进完工');
 
   // ---------- ⑥ 取消 ----------
   console.log('\n[6] 取消排队（只有未开工的可取消）');

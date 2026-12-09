@@ -25,7 +25,7 @@ import { isNodeDiscovered } from '@/lib/galaxy/knowledge';
 import { getGalaxyTurns } from '@/lib/galaxy/graph';
 import { getBlockedNodeIds, getCurrentFactionId } from '@/lib/galaxy/access';
 import { getPlanetGoodSellUnitPrice, getPlanetGoodSellRevenue } from '@/lib/turn/tradePrice';
-import { MINING_RAID_ENEMY_NAME, MINING_RESCUE_COOLDOWN, MINING_COLONY_BONUS, canUseFleetForMining, isSiteCapped } from '@/lib/mining/miningTurn';
+import { MINING_RAID_ENEMY_NAME, MINING_RESCUE_COOLDOWN, MINING_COLONY_BONUS, canUseFleetForMining, isSiteCapped, canRecallGarrison, canAbandonSite } from '@/lib/mining/miningTurn';
 import { hasOutpostOf, starOutputBonusOf } from '@/lib/colony/starBuildings';
 
 /** 行排序权重（小 → 前） */
@@ -53,8 +53,10 @@ export interface MiningRowView {
   actionHint: string;
   /** 在途倒计时文案（不在途 → 空串）；N 下限 1 */
   etaText: string;
-  /** 次要操作（召回 / 弃占），UI 视情况摆放 */
-  secondary: { kind: 'recall' | 'abandon'; label: string }[];
+  /** 次要操作（召回 / 弃占），UI 视情况摆放。
+   *  `disabled` + `reason` 来自 `miningTurn.canRecallGarrison` / `canAbandonSite`（唯一判据）：
+   *  **矿点正在开战时不许召回/弃占**（2026-12 用户实测的 bug），原因必须写进行内（手机没有 hover）。 */
+  secondary: { kind: 'recall' | 'abandon'; label: string; disabled?: boolean; reason?: string }[];
   /** 驻守舰队 id（null = 已召回）；UI 用来排除"已在驻守"的舰队 */
   garrisonFleetId: string | null;
   /** 占点/重新部署需要的跃迁回合数（`getGalaxyTurns`，null = 打不到） */
@@ -277,11 +279,18 @@ export function miningOverview(state: GameState): MiningOverviewView {
       }
     }
 
-    const secondary: { kind: 'recall' | 'abandon'; label: string }[] = [];
+    const secondary: { kind: 'recall' | 'abandon'; label: string; disabled?: boolean; reason?: string }[] = [];
     if (site.source === 'claimed') {
-      if (site.garrisonFleetId) secondary.push({ kind: 'recall', label: '召回驻守舰队' });
+      // 可用性与原因都来自唯一判据（矿点开战时 → 两个都不许）
+      if (site.garrisonFleetId) {
+        const gate = canRecallGarrison(state, def.nodeId);
+        secondary.push({ kind: 'recall', label: '召回驻守舰队', disabled: !gate.ok, reason: gate.reason });
+      }
       // 在途（占点 / 重新部署）不能弃占（文档 §12.8 H5，与 reducer 守卫同口径）
-      if (site.state !== 'deploying') secondary.push({ kind: 'abandon', label: '弃占' });
+      if (site.state !== 'deploying') {
+        const gate = canAbandonSite(state, def.nodeId);
+        secondary.push({ kind: 'abandon', label: '弃占', disabled: !gate.ok, reason: gate.reason });
+      }
     }
 
     if (site.rescueCooldownUntil > state.turn && actionKind === 'rescue' && !actionHint) {

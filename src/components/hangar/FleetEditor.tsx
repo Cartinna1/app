@@ -27,9 +27,12 @@ interface FleetEditorProps {
   rows: FleetEditorRow[];
   onAdd: (cardId: string) => void;
   onRemove: (cardId: string) => void;
+  /** 该队的战损 / 补给那行灰字（来自 `replenish.fleetReplenishNote`；空串 = 不渲染）。
+   *  ⚠ 判定与文案都在 lib，本组件只摆上去（手机端没有 hover，不能只放 title）。 */
+  replenishNote?: string;
 }
 
-function FleetEditorBase({ fleet, rows, onAdd, onRemove }: FleetEditorProps) {
+function FleetEditorBase({ fleet, rows, onAdd, onRemove, replenishNote = '' }: FleetEditorProps) {
   /** 系列档位与计数（**这份编成列表里出现的卡**按系列分组；顺序 = 行出现的顺序，不硬编码系列清单） */
   const groups = useMemo(() => seriesGroups(rows), [rows]);
   /** 选中的系列：**默认 = 第一个"有卡的"系列**（永远恰好选中一个；没有卡时是空串，chip 行不渲染） */
@@ -57,6 +60,11 @@ function FleetEditorBase({ fleet, rows, onAdd, onRemove }: FleetEditorProps) {
           {fleet.defending ? ' · 带防守标签（不能出征）' : ''}
         </span>
       </div>
+
+      {/* 战损 / 在途补给（有才显示；文案唯一来源 = lib/battle/replenish.fleetReplenishNote） */}
+      {replenishNote ? (
+        <p className="mt-1 text-[11px] leading-relaxed text-slate-500">{replenishNote}</p>
+      ) : null}
 
       {!fleet.canEdit ? (
         <p className="mt-2 rounded-lg border border-cyan-800/60 bg-cyan-900/20 px-2 py-2 text-[11.5px] leading-relaxed text-cyan-200">

@@ -12,6 +12,7 @@
  */
 
 import type { MiningSite, MiningState, PlanetGoodId, MiningSiteState } from '@/types/mining';
+import type { GameState } from '@/types/game';
 import {
   ALL_PLANET_GOOD_IDS,
   PLANET_GOOD_BY_NODE,
@@ -357,6 +358,36 @@ export function startDeploy(mining: MiningState, nodeId: string, fleetId: string
       },
     },
   };
+}
+
+/**
+ * 能否**召回驻守舰队**（**唯一判据**：矿点卡片的按钮可用性、reducer 守卫都调它，UI 不许自己再判）。
+ * ⚠ 2026-12 用户实测：矿点正在打防守战（矿区劫掠）时**还能**「召回驻守舰队」—— 等于把正在打仗的舰队抽走 ✗。
+ * 规则：**该矿点有战斗正在进行 → 不许召回**（打完这一场再说）。
+ */
+export function canRecallGarrison(state: GameState, nodeId: string): { ok: boolean; reason?: string } {
+  const def = PLANET_GOOD_BY_NODE[nodeId];
+  if (!def) return { ok: false, reason: '没有这个矿点' };
+  const site = state.mining.sites[def.nodeId];
+  if (!site) return { ok: false, reason: '没有这个矿点' };
+  if (state.battle && state.miningBattleId === def.nodeId) {
+    return { ok: false, reason: '矿点正在开战，打完这一场才能召回' };
+  }
+  if (!site.garrisonFleetId) return { ok: false, reason: '这个矿点没有驻守舰队' };
+  return { ok: true };
+}
+
+/** 能否**弃占**（与召回同一份战斗判据；另含既有的"在途不能弃占"规则） */
+export function canAbandonSite(state: GameState, nodeId: string): { ok: boolean; reason?: string } {
+  const def = PLANET_GOOD_BY_NODE[nodeId];
+  if (!def) return { ok: false, reason: '没有这个矿点' };
+  const site = state.mining.sites[def.nodeId];
+  if (!site) return { ok: false, reason: '没有这个矿点' };
+  if (state.battle && state.miningBattleId === def.nodeId) {
+    return { ok: false, reason: '矿点正在开战，打完这一场才能弃占' };
+  }
+  if (site.state === 'deploying') return { ok: false, reason: '占点舰队还在航路上，抵达后才能弃占' };
+  return { ok: true };
 }
 
 /** 召回驻守舰队（**矿点继续产**，只是没人自动防守） */
