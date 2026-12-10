@@ -34,7 +34,7 @@ export interface GalaxyNode {
    *     未探明时可见名仍由 lib/galaxy/knowledge.getNodeDisplayName 压成「未探测星系」（迷雾）。 */
   pirateLair?: PirateBossId;
   /** ⚠ `guild` 类型（银河雇佣兵协会）**不需要任何标记字段**：全图**恰好一个**，
-   *  靠 `type === 'guild'` 判定（`lib/turn/bounties.isAtGuildNode` / `lib/galaxy/nodeImage`）。
+   *  靠 `type === 'guild'` 判定（`lib/turn/bounties.isMercenaryUnlocked` / `lib/galaxy/nodeImage`）。
    *  不许为它加 `guildNode?: true` 之类的冗余标记（那会变成第二套分类权威）。 */
 }
 

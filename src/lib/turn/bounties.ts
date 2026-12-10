@@ -2,7 +2,8 @@
 // 本文件是雇佣兵协会**唯一**的纯函数层：不依赖 React/DOM、不 dispatch、不 mutate、不吃 Math.random。
 // ⚠ 数据只有一份：`data/mercenary/bounties.ts`（14 条静态定义）与 `data/mercenary/bosses.ts`（敌人）。
 //   组件与 hook 一律经本文件查询，**不许直接 import 那两个数据文件**。
-// ⚠ 悬赏不涉及星图：没有目的地、没有耗时、"已探明"这类判定在这里不存在。
+// ⚠ 悬赏没有目的地、没有耗时（接单后当场开战）；与星图唯一相关的是「协会是否已解锁」
+//   （= 到访过 guild 节点一次，判据复用迷雾的 isNodeDiscovered），接单本身**不要求停靠**。
 // ⚠ 悬赏不涉及声望：完成不加、失败与超时不扣；`expireBounties` 只删超期项，不做别的。
 //
 // 三个计时概念（别混）：
@@ -15,7 +16,8 @@ import type { PirateBossId } from '@/types/battle';
 import { BOUNTY_DEFS } from '@/data/mercenary/bounties';
 import { MERCENARY_BOSSES } from '@/data/mercenary/bosses';
 import { PIRATE_BOSSES } from '@/data/battle/pirates';
-import { getGalaxyNode } from '@/data/galaxy/nodes';
+import { GALAXY_NODES, getGalaxyNode } from '@/data/galaxy/nodes';
+import { isNodeDiscovered } from '@/lib/galaxy/knowledge';
 import { ALL_MATERIAL_IDS, getMaterialName } from '@/data/materialNames';
 import { famineHalveGold } from '@/lib/turn/shipTurn';
 import { pushGoldLog } from '@/lib/turn/goldLog';
@@ -268,16 +270,27 @@ export function bountyEnemyId(def: BountyDef): PirateBossId {
 }
 
 /** 该星图节点是不是雇佣兵协会（判据 = 节点类型 `'guild'`，**全图恰好一个**，见 validateGalaxy）。
- *  ⚠ 不许用节点 id 硬编码（旧写法是 `GUILD_NODE_ID = 'e13'`，已删除）：类型落地后协会换位置也不用改代码。 */
+ *  ⚠ 不许写死节点 id（`'e13'`）：协会换位置也不用改代码，判据只按类型。 */
 export function isGuildNode(nodeId: string | null | undefined): boolean {
   if (!nodeId) return false;
   return getGalaxyNode(nodeId)?.type === 'guild';
 }
 
-/** 母舰是否停在协会节点（`ships[0].galaxy.currentNodeId` 指向 `guild` 节点）。 */
-export function isAtGuildNode(ship: Mothership | undefined): boolean {
-  return isGuildNode(ship?.galaxy?.currentNodeId);
+/** 协会节点 id（全图恰好一个，按类型找，不写死 id）：解锁判据用 */
+const GUILD_NODE_ID = GALAXY_NODES.find((n) => n.type === 'guild')?.id ?? '';
+
+/**
+ * 雇佣兵协会是否已解锁：**到访过协会节点一次**（判据复用迷雾唯一真值 `isNodeDiscovered`，
+ * 即 `ship.galaxy.visitedNodes` 里有协会节点）。
+ * ⚠ 解锁后接单**不要求停靠**（本函数与位置无关）；未解锁时 UI 只显示提示卡、reducer 拒接，
+ *   两处同读本函数，不要各判一遍。
+ */
+export function isMercenaryUnlocked(state: GameState): boolean {
+  return isNodeDiscovered(state.ships[0], GUILD_NODE_ID);
 }
+
+/** 未解锁的**唯一原因文案**（提示卡与 `canAcceptBounty` 共用，别各写一份）。 */
+export const MERCENARY_LOCK_REASON = '银河中有一处雇佣兵协会，先探索到它';
 
 /** 当前榜上应该有的悬赏 id（= buildBountyBatch 的 offered；含"该刷新就刷新"的派生） */
 export function bountyBatchOffered(state: GameState): string[] {
@@ -298,13 +311,14 @@ function cardGateReason(state: GameState, def: BountyDef): string {
 
 /**
  * 能不能接这条悬赏（**UI 与 reducer 共用**）。判据顺序 = 玩家最容易撞上的先判：
- * ① 不在协会节点 ② 战斗中 ③ 不在本批榜单（等价于"已过接取窗口"，这一版两者同一判据）
- * ④ 已接 ⑤ 已接满 3 条 ⑥ **卡库门槛** ⑦ 头目在冷却。
+ * ① 协会未解锁（从没到访过）② 战斗中 ③ 不在本批榜单（等价于"已过接取窗口"，这一版两者同一判据）
+ * ④ 已接 ⑤ 已接满 3 条 ⑥ **卡库门槛** ⑦ 全局休息。
+ * ⚠ **不校验当前位置**：解锁之后停在哪个节点都能接（2026-12 用户裁定，取代旧的"需停靠协会"门槛）。
  */
 export function canAcceptBounty(state: GameState, defId: string): BountyCheck {
   const def = getBountyDef(defId);
   if (!def) return deny('这条悬赏不存在');
-  if (!isAtGuildNode(state.ships[0])) return deny('需停靠在银河雇佣兵协会才能接悬赏');
+  if (!isMercenaryUnlocked(state)) return deny(MERCENARY_LOCK_REASON);
   if (state.battle) return deny('战斗还没打完');
   // ③ 不在本批榜单：榜单每 10 回合整批换，def 一旦被换下去就不在 offered 里 ——
   //    这同时就是"已过接取窗口"，本版不再单列一条判据（文档 §1.3 的"这一批已经换榜了"）。

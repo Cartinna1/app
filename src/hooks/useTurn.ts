@@ -18,6 +18,7 @@ import { pushGoldLog } from '@/lib/turn/goldLog';
 import type { Mothership } from '@/types/game';
 import { BATTLE_CARDS } from '@/data/battle/cards';
 import { planBattleTurn } from './battleTurnPlan';
+import { ensureBountyBatch, expireBounties } from '@/lib/turn/bounties';
 
 /** 造舰完工日志用的卡名（数据里找不到就退回 id，不抛） */
 function shipBuildName(cardId: string): string {
@@ -251,10 +252,22 @@ export function useTurn(
         // 被动收入结算（在"拆坞退料"之后结算，与最终写回的 ships 同源）
         applyPassiveIncome(prev, shipsAfterYard);
 
+        // 悬赏板（每回合两件事，都是纯函数）：
+        //   ① ensureBountyBatch —— 到刷新点就把这一批**落库**（batchTurn / offered），否则原样返回；
+        //   ② expireBounties   —— 删掉超期项（不发奖、不扣声望），不删就会永远占着"同时 3 条"的坑。
+        // 用**下一回合**算（批次以 turn 为周期与种子）；两者无变化时返回同一引用，不产生多余对象。
+        const nextTurnNo = prev.turn + 1;
+        const bountiesNext = expireBounties({
+          ...prev,
+          turn: nextTurnNo,
+          bounties: ensureBountyBatch({ ...prev, turn: nextTurnNo }),
+        }).bounties;
+
         return {
           ...prev,
           ships: shipsAfterYard,
-          turn: prev.turn + 1,
+          turn: nextTurnNo,
+          bounties: bountiesNext,
           factionRepLog: {},
           factionContracts,
           ...market,

@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 /* ============================================================================
    星图：海盗老巢配色 + **迷雾复核**（用户 2026-08 的第 1 条 UI 调整）
    用法：node --import ./scripts/register-ts.mjs scripts/check-galaxy-lair.cjs
@@ -163,10 +163,8 @@ const J = (v) => JSON.stringify(v);
     // 接单守卫按**类型**判定（不依赖节点 id）
     check(B.isGuildNode(guild.id) === true, 'isGuildNode(guild 节点) → true', J(guild.id));
     check(B.isGuildNode(plainEmpty[0].id) === false, 'isGuildNode(普通空星系) → false', J(plainEmpty[0].id));
-    const atGuild = { ...ship, galaxy: { ...ship.galaxy, currentNodeId: guild.id } };
-    const atEmpty = { ...ship, galaxy: { ...ship.galaxy, currentNodeId: plainEmpty[0].id } };
-    check(B.isAtGuildNode(atGuild) === true && B.isAtGuildNode(atEmpty) === false,
-      'isAtGuildNode：停在协会 true / 停在空星系 false');
+    // ⚠ 2026-12 起接单**不校验位置**（旧 isAtGuildNode 已删）：改为"是否到访过协会"的解锁判据，
+    //   那条判据的断言在 scripts/check-mercenary.cjs [9]（isMercenaryUnlocked）。
   }
 
   // ---------- 距离口径 2026-11：走路真实 / 贸易锚 9 / 防呆 20 ----------

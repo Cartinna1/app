@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 /* ============================================================================
    雇佣兵协会 · 第 2a 步验收（数据表 + 批次生成 + 冷却 + 期限 + 文案，纯函数层）
    用法：node --import ./scripts/register-ts.mjs scripts/check-mercenary.cjs
@@ -10,7 +10,8 @@
      ⑤ 头目冷却：冷却中的头目不进候选池；四支全冷却 → 本批 2 条 + 兜底提示文案
      ⑥ 期限：expireBounties 只删超期项、不动未超期项、无过期时原引用返回
      ⑦ 文案：bountyExpiryText 最后 1 回合显示「剩 1 回合」；bountyRewardText 三档
-   说明：本步**不接线**（没有 UI、没有 reducer action、没有 dispatch）——只验纯函数。
+   说明：前 8 组只验纯函数；第 9 组起用真实 reducer 走"接单 / 出击 / 结算"；第 22 组用**源码正则**
+   断言 useTurn 真的调了悬赏板的两个纯函数（防"函数写好了、游戏里没人调"）。
    ============================================================================ */
 const fails = [];
 const check = (ok, label, detail) => {
@@ -129,14 +130,16 @@ const eq = (a, b) => J(a) === J(b);
   check(B.bountyRestRemaining(mkState(30, { batchTurn: 0, offered: [], active: [], restUntilTurn: 0 })) === 0,
     '没有休息记录（旧档 / 从未打赢）→ 0');
   // 休息期两个入口都拒，且 reason 逐字（在 N = 1 那一帧断言）
-  // ⚠ [5] 早于 [9]，所以这里自带最小夹具（不停靠协会节点会被更靠前的守卫拦掉）
+  // ⚠ [5] 早于 [9]，所以这里自带最小夹具；**必须带上 visitedNodes 里的协会节点**，
+  //   否则会被更靠前的「协会未解锁」守卫拦掉，测不到休息那句 reason。
   const { createMotherships: mkShips } = await import('@/data/gameData');
   const { gameReducer: RED } = await import('@/hooks/gameReducer');
   const { GALAXY_NODES: GNODES } = await import('@/data/galaxy/nodes');
   const gNode = GNODES.find((n) => n.type === 'guild');
   const restShip = () => {
     const base = mkShips()[0];
-    return { ...base, gold: 1000, stardust: 0, food: 10, materials: {}, galaxy: { ...base.galaxy, currentNodeId: gNode ? gNode.id : '' } };
+    const visited = Array.from(new Set([...(base.galaxy.visitedNodes || []), gNode ? gNode.id : ''])).filter(Boolean);
+    return { ...base, gold: 1000, stardust: 0, food: 10, materials: {}, galaxy: { ...base.galaxy, currentNodeId: gNode ? gNode.id : '', visitedNodes: visited } };
   };
   const restGuild = (over) => ({
     ...createInitialGameState(),
@@ -239,18 +242,27 @@ const eq = (a, b) => J(a) === J(b);
 
 
   // ---------- ⑨ 接单守卫 ----------
-  console.log('\n[9] 接单守卫（六个原因 + 成功路径）');
+  console.log('\n[9] 接单守卫（七个原因 + 成功路径）');
   const { createMotherships } = await import('@/data/gameData');
   const { gameReducer } = await import('@/hooks/gameReducer');
   const { GALAXY_NODES } = await import('@/data/galaxy/nodes');
   // 协会节点**按类型找**（不写死 id：guild 类型已落地，位置可换）
   const guildNode = GALAXY_NODES.find((n) => n.type === 'guild');
   const otherNode = GALAXY_NODES.find((n) => n.type === 'faction');
-  /** 停在协会节点的一艘母舰（金币/食物/材料都给最小可用值） */
-  const guildShip = () => {
+  const GUILD_ID = guildNode ? guildNode.id : '';
+  /** 到访过协会的母舰（解锁判据 = visitedNodes 含 guild；位置可以是任意节点） */
+  const visitedShip = (atNodeId) => {
     const base = createMotherships()[0];
-    return { ...base, gold: 1000, stardust: 0, food: 10, materials: {}, galaxy: { ...base.galaxy, currentNodeId: guildNode ? guildNode.id : '' } };
+    const visited = Array.from(new Set([...(base.galaxy.visitedNodes || []), GUILD_ID])).filter(Boolean);
+    return { ...base, gold: 1000, stardust: 0, food: 10, materials: {}, galaxy: { ...base.galaxy, currentNodeId: atNodeId, visitedNodes: visited } };
   };
+  /** 从没到访过协会的母舰（未解锁） */
+  const lockedShip = () => {
+    const base = createMotherships()[0];
+    const visited = (base.galaxy.visitedNodes || []).filter((id) => id !== GUILD_ID);
+    return { ...base, gold: 1000, stardust: 0, food: 10, materials: {}, galaxy: { ...base.galaxy, currentNodeId: otherNode ? otherNode.id : 'f01', visitedNodes: visited } };
+  };
+  const guildShip = () => visitedShip(GUILD_ID);
   const OFFERED = ['bty_p1', 'bty_r1', 'bty_e1'];
   /** 协会节点 + 本批已生成（batchTurn = turn，不会触发换批）+ 可选覆盖 */
   const mkGuild = (over) => ({
@@ -270,18 +282,23 @@ const eq = (a, b) => J(a) === J(b);
     return s;
   };
 
-  // ① 不在协会节点（判据是**类型**：随便挑一个非 guild 节点）
-  const offNodeBase = mkGuild();
-  const offNode = { ...offNodeBase, ships: [{ ...offNodeBase.ships[0], galaxy: { ...offNodeBase.ships[0].galaxy, currentNodeId: otherNode ? otherNode.id : 'f01' } }] };
-  check(B.isAtGuildNode(guildShip()) === true, 'isAtGuildNode：停在 guild 节点 → true', J(!!guildNode));
-  check(B.isAtGuildNode(offNode.ships[0]) === false, 'isAtGuildNode：停在非 guild 节点 → false', J(otherNode && otherNode.id));
-  const offNodeCheck = B.canAcceptBounty(offNode, 'bty_p1');
-  const offNodeState = gameReducer(offNode, { type: 'ACCEPT_BOUNTY', defId: 'bty_p1' });
-  check(!offNodeCheck.ok && offNodeCheck.reason === '需停靠在银河雇佣兵协会才能接悬赏',
-    '不在协会节点 → 被拒（原因：需停靠…）', J(offNodeCheck));
-  check(offNodeState.bounties.active.length === 0 && !!lastLog(offNodeState)
-    && lastLog(offNodeState).event === '悬赏被拒' && lastLog(offNodeState).detail === offNodeCheck.reason,
-    '被拒时原样不动 active，但**写了事件记录**（不静默失败）', J(lastLog(offNodeState)));
+  // ① 协会未解锁（从没到访过 guild 节点）→ 拒；解锁之后**停在哪个节点都能接**
+  const locked = { ...mkGuild(), ships: [lockedShip()] };
+  check(B.isMercenaryUnlocked(mkGuild()) === true, 'isMercenaryUnlocked：到访过协会 → true');
+  check(B.isMercenaryUnlocked(locked) === false, 'isMercenaryUnlocked：没到访过 → false', J(otherNode && otherNode.id));
+  const lockedCheck = B.canAcceptBounty(locked, 'bty_p1');
+  const lockedState = gameReducer(locked, { type: 'ACCEPT_BOUNTY', defId: 'bty_p1' });
+  check(!lockedCheck.ok && lockedCheck.reason === B.MERCENARY_LOCK_REASON,
+    '未解锁 → 被拒（原因 = MERCENARY_LOCK_REASON）', J(lockedCheck));
+  check(lockedState.bounties.active.length === 0 && !!lastLog(lockedState)
+    && lastLog(lockedState).event === '悬赏被拒' && lastLog(lockedState).detail === lockedCheck.reason,
+    '被拒时原样不动 active，但**写了事件记录**（不静默失败）', J(lastLog(lockedState)));
+  // 解锁后停在非协会节点也能接（2026-12 取消「需停靠协会」）
+  const elsewhere = { ...mkGuild(), ships: [visitedShip(otherNode ? otherNode.id : 'f01')] };
+  const elsewhereCheck = B.canAcceptBounty(elsewhere, 'bty_p1');
+  const elsewhereState = gameReducer(elsewhere, { type: 'ACCEPT_BOUNTY', defId: 'bty_p1' });
+  check(elsewhereCheck.ok && elsewhereState.bounties.active.length === 1,
+    '解锁后停在任意节点都能接（不再要求停靠协会）', J(elsewhereCheck));
 
   // ② 不在本批榜单
   const notInBatch = B.canAcceptBounty(mkGuild(), 'bty_p2');
@@ -838,10 +855,18 @@ const eq = (a, b) => J(a) === J(b);
     const pd2 = b2.pending;
     check(!pd2 || pd2.cands.indexOf(big.uid) < 0, 'p7：5 攻单位不在候选里（上限确实是 4 不是无限）', J(pd2 && pd2.cands.length));
   }
+  // ---------- ㉒ 回合接线（源码断言：纯函数必须真的被游戏循环调用）----------
+  console.log('\n[22] 回合接线（useTurn 真的调了悬赏板的两个纯函数）');
+  const fs = require('fs');
+  const path = require('path');
+  const useTurnSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'hooks', 'useTurn.ts'), 'utf8');
+  check(/ensureBountyBatch\(/.test(useTurnSrc), 'useTurn 调了 ensureBountyBatch（榜单每 10 回合落库）');
+  check(/expireBounties\(/.test(useTurnSrc), 'useTurn 调了 expireBounties（过期自动清理，不再占 3 条坑）');
+
   // ---------- 结果 ----------
   console.log('\n=== 雇佣兵协会（数据 + 批次 + 接单/出击/结算）验收结果 ===');
   if (fails.length === 0) {
-    console.log('  全部通过 ✓（13 组）');
+    console.log('  全部通过 ✓');
   } else {
     console.log('  失败 ' + fails.length + ' 条：');
     for (const f of fails) console.log('    · ' + f);

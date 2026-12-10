@@ -13,6 +13,7 @@ import {
   BOUNTY_MAX_ACTIVE,
   BOUNTY_REFRESH_TURNS,
   BOUNTY_REST_TURNS,
+  MERCENARY_LOCK_REASON,
   bountyEnemyId,
   bountyExpiryText,
   bountyRewardText,
@@ -21,6 +22,7 @@ import {
   canAcceptBounty,
   canStartBountyBattle,
   getBountyDef,
+  isMercenaryUnlocked,
 } from '@/lib/turn/bounties';
 // 卡库艘数的唯一真值（与接单守卫同一来源：UI 不许自己写 cardLibrary.length）
 import { libraryShipCount } from '@/lib/battle/hangar';
@@ -50,6 +52,21 @@ const btnBase = 'rounded-[7px] border px-3 py-1.5 text-[12.5px] font-bold transi
 function MercenaryBoardBase({ state, fleets, onAccept, onAbandon, onStart }: MercenaryBoardProps) {
   /** 出击舰队（空串 = 还没选，回落到第一支可用舰队） */
   const [fleetId, setFleetId] = useState<string>('');
+
+  // 协会还没解锁（从没到访过 guild 节点）：只留一张提示卡，**不出榜单、不出舰队选择、不出大厅图**。
+  // 判据与 reducer 守卫同源（`isMercenaryUnlocked`），文案取 lib 常量 `MERCENARY_LOCK_REASON`，
+  // 不在这里另写一句（否则"能看不能接"或"提示与拒绝理由不一致"会分叉）。
+  // ⚠ 必须放在 useState 之后：提前 return 会让 hook 调用顺序随状态变化。
+  if (!isMercenaryUnlocked(state)) {
+    return (
+      <div className={cardBase}>
+        <p className="text-[13px] font-bold text-slate-200">雇佣兵协会 · 未接入</p>
+        <p className="mt-1 text-[11.5px] leading-relaxed text-slate-500">
+          {MERCENARY_LOCK_REASON}。到访过协会节点之后，悬赏榜才会在这里出现。
+        </p>
+      </div>
+    );
+  }
 
   const batch = buildBountyBatch(state);
   const actives = state.bounties.active;
