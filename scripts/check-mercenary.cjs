@@ -826,8 +826,9 @@ const eq = (a, b) => J(a) === J(b);
     const libOrder = lib.length ? lib : order;
     check(Array.isArray(libOrder), '机库卡库行与船坞共用同一排序函数（无第二份实现）');
   }
-  // ---------- ㉑ p7 心灵风暴母舰：攻击 ≤4 的敌舰可夺取 ----------
-  console.log('\n[21] p7：4 攻单位可被夺取（上限 3 → 4）');
+  // ---------- ㉑ p7 心灵风暴母舰：攻击 ≤5 的敌舰可夺取 ----------
+  // 2026-12 用户表格：控制上限 4 → 5（同时卡面文案改为 ≤5）
+  console.log('\n[21] p7：5 攻单位以内可被夺取（上限 4 → 5）');
   {
     const E3 = await import('@/lib/battle/engine');
     const b = E3.createBattle({ seed: 91, bossId: 'm05', playerFirst: true });
@@ -840,20 +841,20 @@ const eq = (a, b) => J(a) === J(b);
     const r = E3.deploy(b, 'player', 'p7', 0);
     const pd = b.pending;
     check(!!r.ok && !!pd && pd.kind === 'steal' && pd.cands.indexOf(q3.uid) >= 0,
-      'p7：4 攻的 q3 出现在夺取候选里（上限 4）', J({ ok: r.ok, kind: pd && pd.kind, n: pd && pd.cands.length, 含: pd && pd.cands.indexOf(q3.uid) >= 0 }));
+      'p7：4 攻的 q3 出现在夺取候选里（上限 5）', J({ ok: r.ok, kind: pd && pd.kind, n: pd && pd.cands.length, 含: pd && pd.cands.indexOf(q3.uid) >= 0 }));
     E3.resolvePending(b, q3.uid);
     check(q3.side === 'player', 'p7：解析后该舰归玩家方', J(q3.side));
-    // 反向：5 攻单位不能被夺取（仍守上限 4）
+    // 反向：6 攻单位不能被夺取（守上限 5）
     const b2 = E3.createBattle({ seed: 92, bossId: 'm05', playerFirst: true });
     const big = E3.spawnUnit(b2, 'boss', 'q5');
     E3.placeUnit(b2, 'boss', big, 1);
-    big.atk = 5;
+    big.atk = 6;
     b2.active = 'player';
     b2.player.cur = 10;
     if (b2.player.pool.indexOf('p7') < 0) b2.player.pool.unshift('p7');
     E3.deploy(b2, 'player', 'p7', 0);
     const pd2 = b2.pending;
-    check(!pd2 || pd2.cands.indexOf(big.uid) < 0, 'p7：5 攻单位不在候选里（上限确实是 4 不是无限）', J(pd2 && pd2.cands.length));
+    check(!pd2 || pd2.cands.indexOf(big.uid) < 0, 'p7：6 攻单位不在候选里（上限确实是 5 不是无限）', J(pd2 && pd2.cands.length));
   }
   // ---------- ㉒ 回合接线（源码断言：纯函数必须真的被游戏循环调用）----------
   console.log('\n[22] 回合接线（useTurn 真的调了悬赏板的两个纯函数）');

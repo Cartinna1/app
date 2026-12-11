@@ -141,6 +141,12 @@ export interface CardKeywords {
   bloodlust?: boolean;
   /** 动态费用下限可为 0（否则最低 1） */
   minCostZero?: boolean;
+  /** 受击成长 N：**每次被攻击**（作为攻击目标）时攻击 +N（可叠加；被这次攻击击毁则不生效）。
+   *  2026-12 用户表格给 i2 军阀突击舰新增；它不是血量条件类关键词，判定在 attack() 里，不在 effAtk()。 */
+  hitAtk?: number;
+  /** 一次性抵挡：**第一次**受到会致死的攻击时该次伤害被完全抵挡、护盾与结构值回满，之后失效。
+   *  2026-12 用户表格给 h7 圣光方舟新增；是否已用掉记在运行期字段 `BattleUnit.guardUsed`。 */
+  guardOnce?: boolean;
 }
 
 /** 关键词的取值：布尔关键词为 true，数值关键词为数字 */
@@ -190,6 +196,8 @@ export interface BattleUnit {
   extra: number;
   /** 亡命已触发 */
   desperDone: boolean;
+  /** 一次性「抵挡致命攻击」是否已用掉（h7 圣光方舟的 kw.guardOnce；运行期字段，不入档） */
+  guardUsed: boolean;
   /** 衍生单位（不计入永久损失） */
   token: boolean;
   /** 场上位置（placeUnit 写入） */
@@ -232,6 +240,11 @@ export interface BattleSideState {
    *  为什么需要它：回合末 / 给对方的 +N 若直接加在 cur 上，会被下回合开局的 `cur = cap`
    *  全量重置抹掉（g3 贸易货轮旧实现因此整卡空转、r5 给对方的那份永远花不出去——2026-10 实装修复）。 */
   manaCarry: number;
+  /** g1 金鳞运输艇：敌方**下回合**指挥度停止增长（沿用上一回合上限），兑现一次即清除。
+   *  运行期字段，不入档（`BattleState` 本身不进存档）。 */
+  capHold: boolean;
+  /** g4 铸币工厂舰：敌方**下回合**指挥度固定为该值（null = 没有固定），兑现一次即清除。 */
+  capFixed: number | null;
   /** 该方已行动过的回合数 */
   ownTurns: number;
   /** 已部署艘数 */
@@ -376,6 +389,12 @@ export interface BattleApi {
   capUp: (n: number) => void;
   /** 己方费用永久 -n */
   costReduce: (n: number) => void;
+  /** 给**指定单位**加上「锁链」关键词（h5 苦修者母舰；同时写一条日志） */
+  taunt: (u: BattleUnit | null) => void;
+  /** 敌方**下回合**指挥度停止增长（g1 金鳞运输艇；只 1 回合） */
+  holdFoeCap: () => void;
+  /** 敌方**下回合**指挥度固定为 n（g4 铸币工厂舰；只 1 回合） */
+  fixFoeCap: (n: number) => void;
   /** 召唤一个衍生单位（场上满则失败返回 null） */
   summon: (cardId: ShipCardId) => BattleUnit | null;
   /** 召回：候选 = 墓地里 ≤maxCost 费的友舰 */

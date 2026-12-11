@@ -51,7 +51,7 @@ export interface UnitView {
   maxStructure: number;
   /** 关键词一行（DEMO 的 kwLine），无关键词为 '' */
   keywords: string;
-  badges: { text: string; kind: 'taunt' | 'frozen' | 'sick' | 'subm' }[];
+  badges: { text: string; kind: 'taunt' | 'frozen' | 'sick' | 'subm' | 'hitAtk' | 'guardOnce' }[];
   /** ready 可攻击 / used 已攻击 / blocked 被阻挡 / idle 不是这一方的回合（不显示状态） */
   attackState: 'ready' | 'used' | 'blocked' | 'idle';
   /** '可攻击' / '已攻击' / '冻结' / '召唤失调' / '不能攻击' / '' */
@@ -282,6 +282,10 @@ export function unitView(st: BattleState, u: BattleUnit, side: BattleSide, _sele
   if (flags.indexOf('frozen') >= 0) badges.push({ text: '冻结', kind: 'frozen' });
   if (flags.indexOf('sick') >= 0) badges.push({ text: '失调', kind: 'sick' });
   if (flags.indexOf('subm') >= 0) badges.push({ text: '潜航', kind: 'subm' });
+  // 2026-12 新机制必须有看得见的标记（仓库规矩：只靠日志玩家会漏）：
+  //   i2 的"受到攻击 +2（可累计）"、h7 的"一次性抵挡致死伤害"。
+  if (u.kw.hitAtk) badges.push({ text: `受击+${u.kw.hitAtk}`, kind: 'hitAtk' });
+  if (u.kw.guardOnce) badges.push({ text: u.guardUsed ? '免死（已用）' : '免死一次', kind: 'guardOnce' });
   const why = side === st.active && !canAtk ? attackReason(st, side, u) : '';
   const tooltip =
     `${u.name}｜${effAtk(u)}/${u.maxShield}/${u.maxStructure}｜${u.text}` + (why ? ` ⚠ ${why}` : '');

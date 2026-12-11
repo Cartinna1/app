@@ -26,10 +26,12 @@ function attackTextClass(state: string): string {
 }
 
 /** 徽章配色（DEMO：冻结蓝 / 锁链棕 / 失调灰） */
-function badgeClass(kind: 'taunt' | 'frozen' | 'sick' | 'subm'): string {
+function badgeClass(kind: 'taunt' | 'frozen' | 'sick' | 'subm' | 'hitAtk' | 'guardOnce'): string {
   if (kind === 'taunt') return 'bg-orange-900 text-orange-200';
   if (kind === 'frozen') return 'bg-blue-800 text-blue-100';
   if (kind === 'sick') return 'bg-zinc-700 text-zinc-300';
+  if (kind === 'hitAtk') return 'bg-rose-900 text-rose-200';
+  if (kind === 'guardOnce') return 'bg-amber-800 text-amber-100';
   return 'bg-slate-700 text-slate-300';
 }
 

@@ -1,6 +1,6 @@
-'use strict';
+﻿'use strict';
 /* ============================================================================
-   把 DEMO 的定点规则断言（rules-test.js，96 处 check）**原样跑在移植版引擎上**
+   把 DEMO 的定点规则断言（rules-test.js，129 处 check）**原样跑在移植版引擎上**
    用法：node --import ./scripts/register-ts.mjs scripts/parity-rules-test.cjs
    做法：读 DEMO 的 rules-test.js，只把 `require('./engine.js')` 换成移植版引擎
         （经 globalThis 注入，避免 CJS require ESM 的不确定性），其余一字不改。

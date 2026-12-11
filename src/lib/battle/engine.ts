@@ -6,9 +6,10 @@
 //   敌人数据在 data/battle/pirates.ts，数值锚点在 data/battle/tuning.ts。
 //   本文件只保留「按卡 id 索引的行为表」（kw / fx / dynamicCost）与全部规则逻辑。
 // ⚠ 判定顺序、数值、随机数消耗次数必须与 DEMO 完全一致；不要"顺手优化"。
-// ⚠ 2026-10 起与 DEMO **有意分叉**（用户授权绕过 carddemo 直接改）：b1 冻结改随机、
-//   m01~m04 显示名统一为势力名、g2/g3/r5/y4 实装修复、新增指挥度结转（manaCarry）。
-//   重跑 export-battle-data / verify-battle-data / parity-battle-engine 会红——预期内，勿据此回滚。
+// ⚠ 2026-10 曾与 DEMO 有意分叉（b1 冻结改随机、m01~m04 显示名统一为势力名、
+//   g2/g3/r5/y4 实装修复、新增指挥度结转 manaCarry）；这些改动已全部回灌 DEMO，
+//   2026-12 起两边**重新一致**：export-battle-data / verify-battle-data /
+//   audit-battle-port / parity-battle-engine 必须全绿，红了就是搬漏了，不许当预期。
 // ============================================================================
 
 import { BATTLE_CARDS } from '@/data/battle/cards';
@@ -67,40 +68,47 @@ const BEHAVIOR: Record<string, CardBehavior> = {
   h2: { kw: {}, fx: { play(_u, api) { api.healBody(3); } } },
   h3: { kw: {}, fx: { play(_u, api) { api.beginChoose('smite', 1, 'enemy'); } } },
   h4: { kw: { taunt: true }, fx: { turnEnd(u, api) { api.allies(u).forEach(a => api.buffShield(a, 1)); } } },
-  h5: { kw: {}, fx: { play(_u, api) { api.summon('t_monk'); api.summon('t_monk'); } } },
+  // 2026-12 用户表格：召唤 2 修士舰 → 给相邻友舰赋予「锁链」（需要引擎新增 api.taunt）
+  h5: { kw: {}, fx: { play(u, api) { api.adjacent(u).forEach(a => api.taunt(a)); } } },
   h6: { kw: {}, fx: { play(_u, api) { api.beginRevive(3); } } },
+  // 2026-12 用户表格：回合开始改 +5 结构 / 其余友舰 1 护盾；删亡语回血；
+  // 新增一次性「抵挡被击毁的伤害」——实现见 damageUnit 里的 guardOnce 分支（运行期标记 u.guardUsed）。
   h7: {
-    kw: {},
+    kw: { guardOnce: true },
     fx: {
-      turnStart(u, api) { api.healBody(2); api.alliesOther(u).forEach(a => api.repair(a, 2)); },
-      death(_u, api) { api.healBody(5); },
+      turnStart(u, api) { api.healBody(5); api.alliesOther(u).forEach(a => api.repair(a, 1)); },
     },
   },
   // —— 铁血军阀 ——
   i1: { kw: {}, fx: { death(_u, api) { const a = api.randomAlly(); if (a) api.buffAtk(a, 1); } } },
-  i2: { kw: { berserk: 2 } },
-  i3: { kw: {}, fx: { play(_u, api) { api.damageBody(2); } } },
+  // 2026-12 用户表格：狂怒+2 → 每次被攻击（作为目标）时攻击 +2（可叠加）。
+  i2: { kw: { hitAtk: 2 } },
+  i3: { kw: {}, fx: { play(_u, api) { api.damageBody(3); } } },
   i4: { kw: { taunt: true }, fx: { death(_u, api) { api.summon('t_wing'); api.summon('t_wing'); } } },
   i5: { kw: {}, fx: { play(u, api) { api.allies(u).forEach(a => api.buffAtkTemp(a, 2)); } } },
-  i6: { kw: {}, fx: { death(u, api) { api.enemies(u).forEach(e => api.damage(e, 2)); } } },
-  i7: { kw: { pierce: true, recoil: 2 } },
+  i6: { kw: {}, fx: { death(u, api) { api.enemies(u).forEach(e => api.damage(e, 3)); } } },
+  // 2026-12 用户表格：身材 7/7 → 8/8；删反噬、加破甲
+  i7: { kw: { pierce: true, brk: true } },
   // —— 灵能舰队 ——
   p1: { kw: {}, fx: { play(_u, api) { api.beginChoose('freeze', 1, 'enemy'); } } },
   p2: { kw: {}, fx: { play(_u, api) { api.beginChoose('freeze', 2, 'enemy'); } } },
   p3: { kw: { subm: true }, fx: { death(_u, api) { api.summon('t_mirage'); } } },
   p4: { kw: {}, fx: { turnEnd(_u, api) { const e = api.randomEnemy(); if (e) api.buffAtk(e, -2); } } },
-  p5: { kw: {}, fx: { play(_u, api) { api.beginChoose('copy', 1, 'any'); } } },
-  p6: { kw: {}, fx: { play(u, api) { api.allies(u).forEach(a => { api.buffAtk(a, 2); api.buffShield(a, 2); }); } } },
-  p7: { kw: {}, fx: { play(_u, api) { api.beginSteal(4); } } },
+  p5: { kw: {}, fx: { play(_u, api) { api.beginChoose('copy', 1, 'enemy'); } } },
+  p6: { kw: {}, fx: { play(u, api) { api.allies(u).forEach(a => { api.buffAtk(a, 2); api.buffShield(a, 1); }); } } },
+  p7: { kw: {}, fx: { play(_u, api) { api.beginSteal(5); } } },
   // —— 黄金财团 ——
-  g1: { kw: {}, fx: { death(_u, api) { api.gainMana(1); } } },
+  // 2026-12 用户表格：费用保持 1；亡语 carryMana 删除；改为入场让敌方下回合指挥度停止增长（1 回合）
+  g1: { kw: {}, fx: { play(_u, api) { api.holdFoeCap(); } } },
   // 【2026-10 实装】判「出牌前 ≥4」（文案口径）：读 manaBefore（deploy 扣费前的快照）。
   //   旧实现读扣费后的 mana() = 实际要求出牌前 ≥6，触发条件被抬高了一档（管道建了、行为表没切）。
-  g2: { kw: {}, fx: { play(u, api) { if (api.manaBefore() >= 4) api.buffAtk(u, 1); } } },
+  //   2026-12 用户表格：加成 +1 → +2。
+  g2: { kw: {}, fx: { play(u, api) { if (api.manaBefore() >= 4) api.buffAtk(u, 2); } } },
   // 【2026-10 实装】「下回合指挥度 +1」走结转（carryMana）：回合末的 +1 若直接加在 cur 上，
   //   会被下回合开局的 cur = cap 全量重置抹掉（旧实现因此整卡空转）。记到 manaCarry、下回合开局发放。
   g3: { kw: {}, fx: { turnEnd(_u, api) { api.carryMana(1); } } },
-  g4: { kw: {}, fx: { play(_u, api) { api.capUp(1); } } },
+  // 2026-12 用户表格：capUp(1) → 敌方下回合指挥度固定为 2（只 1 回合）
+  g4: { kw: {}, fx: { play(_u, api) { api.fixFoeCap(2); } } },
   g5: { kw: {}, fx: { play(_u, api) { api.costReduce(1); } } },
   g6: {
     kw: { overload: 2, minCostZero: true },
@@ -251,6 +259,8 @@ function makeSide(id: BattleSide, pool: readonly ShipCardId[], bodyHp: number, s
     grave: [],                   // 墓地（供「召回」使用）
     board: new Array(BOARD_SIZE).fill(null),
     cap: startCap, cur: 0, capBonus: 0, costReduce: 0, overloadNext: 0, manaCarry: 0, bossBuffed: false,
+    // 【2026-12 用户表格】g1 / g4 对敌方下回合指挥度的两种一次性压制（运行期字段，只活 1 个回合）
+    capHold: false, capFixed: null,
     ownTurns: 0, deployed: 0, kills: 0,
   };
 }
@@ -321,6 +331,8 @@ export function spawnUnit(_st: BattleState, side: BattleSide, cardId: ShipCardId
     kw: Object.assign({}, c.kw),
     sick: true, subm: !!c.kw.subm, frozen: 0, skip: false,
     attacksUsed: 0, extra: 0, desperDone: false, token: !!c.token,
+    // 【2026-12 用户表格】h7 圣光方舟的一次性「抵挡致死伤害」是否已用掉
+    guardUsed: false,
   };
 }
 
@@ -371,7 +383,7 @@ export function attackReason(st: BattleState, side: BattleSide, u: BattleUnit | 
 }
 
 // ---------------- 伤害 ----------------
-export function damageUnit(_st: BattleState, u: BattleUnit, amount: number, ignoreShield?: boolean): DamageResult {
+export function damageUnit(st: BattleState, u: BattleUnit, amount: number, ignoreShield?: boolean): DamageResult {
   if (amount <= 0) return { dealt: 0, overflow: 0, destroyed: false };
   // 【2026-10 用户口径】受到任何伤害即解除潜航（随机伤害 / AOE / 反噬都算；
   //   普通攻击本来就不能以潜航单位为目标，见 legalTargets 的 `!u.subm`）。
@@ -384,6 +396,17 @@ export function damageUnit(_st: BattleState, u: BattleUnit, amount: number, igno
   // 亡命：掉到半血时一次性补护盾
   if (kwOn(u.kw.desper) && !u.desperDone && u.maxStructure > 0 && u.structure > 0 && u.structure <= u.maxStructure / 2) {
     u.desperDone = true; u.shield += u.kw.desper as number; u.maxShield += u.kw.desper as number;
+  }
+  // 【2026-12 用户裁定 · h7 圣光方舟】一次性「抵挡致死伤害」：**任何来源**的伤害
+  // （攻击 / 技能 / AOE / 反噬 / 亡语）把它打到结构 ≤0 时：该次伤害被完全抵挡、护盾与结构值回满，
+  // 用掉后失效。⚠ 放在 damageUnit（所有伤害的唯一入口）里才覆盖全部来源 ——
+  // 早先只在 attack() 里判，技能伤害 / AOE 挡不住（用户 2026-12 裁定改为"任何致死伤害"）。
+  if (kwOn(u.kw.guardOnce) && !u.guardUsed && u.structure <= 0) {
+    u.guardUsed = true;
+    u.shield = u.maxShield;
+    u.structure = u.maxStructure;
+    log(st, `  【圣光方舟】${u.name} 抵挡了致命伤害并回复满状态（${u.shield}/${u.maxStructure}）`);
+    return { dealt, overflow: 0, destroyed: false };
   }
   // 下场判据：**结构值 ≤0 即击毁**（护盾再厚也没用）——
   // 破甲 / 神罚本来就是用来穿盾打结构的，打穿结构就该下场；护盾只负责吸收普通伤害。
@@ -480,6 +503,14 @@ export function attack(st: BattleState, attackerUid: string, targetRef: string):
     if (kwOn(attacker.kw.plunder)) { S(st, side).cur += attacker.kw.plunder as number; log(st, `  掠夺 ${attacker.kw.plunder}：本回合指挥度 +${attacker.kw.plunder}`); }
   } else if (target) {
     res = damageUnit(st, target, power, !!attacker.kw.brk);
+    // ⚠ h7 的一次性抵挡已挪进 damageUnit（2026-12 用户裁定：**任何致死伤害**都挡，不只攻击），
+    //    所以这里不再判定，res 回来时就已经是"抵消过"的结果（贯穿不溢出）。
+    // 【2026-12 用户表格 · i2 军阀突击舰】每次**被攻击**（作为攻击目标）时攻击 +2（可叠加）。
+    // 被这一次攻击击毁则不生效（结构值已 ≤0，加攻没有意义，稍后 cleanup 会把它移出场）。
+    if (kwOn(target.kw.hitAtk) && target.structure > 0) {
+      api(st, target.side).buffAtk(target, target.kw.hitAtk as number);
+      log(st, `  【军阀突击舰】${target.name} 受到攻击，攻击 +${target.kw.hitAtk}（当前 ${target.atk}）`);
+    }
     if (kwOn(attacker.kw.pierce) && res.destroyed && res.overflow > 0) {
       damageBody(st, other(side), res.overflow);
       log(st, `  贯穿：溢出 ${res.overflow} 点打到本体`);
@@ -528,7 +559,22 @@ export function startTurn(st: BattleState, side: BattleSide): void {
   const s = S(st, side);
   s.ownTurns++;
   const base = (side === st.firstSide ? BATTLE_TUNING.firstCap : BATTLE_TUNING.secondCap) + (s.ownTurns - 1);
-  s.cap = Math.min(MANA_CAP, base) + s.capBonus - s.overloadNext;
+  let nextCap = Math.min(MANA_CAP, base) + s.capBonus - s.overloadNext;
+  // 【2026-12 用户表格】g4 铸币工厂舰 / g1 金鳞运输艇：对敌方**下个回合**的指挥度做一次性压制。
+  // 两者都只活 1 个回合；同时存在时「固定值」优先（g4 更硬），另一个标记一并清掉。
+  if (s.capFixed != null) {
+    nextCap = s.capFixed;
+    log(st, `  【指挥度】${label(side)}指挥度被固定为 ${s.capFixed}`);
+    s.capFixed = null;
+    s.capHold = false;
+  } else if (s.capHold) {
+    // 「停止增长」= 沿用上一回合的指挥度上限（不 +1），不是清零；过载仍照常扣减。
+    const natural = nextCap;                        // 未被压制时本回合本来会到的上限（日志用，玩家才看得出吃掉了多少）
+    nextCap = s.cap - s.overloadNext;
+    s.capHold = false;
+    log(st, `  【指挥度】${label(side)}指挥度停止增长（本回合上限 ${Math.max(0, nextCap)}，本来会到 ${Math.max(0, natural)}）`);
+  }
+  s.cap = nextCap;
   s.overloadNext = 0;
   if (s.cap < 0) s.cap = 0;
   // 指挥度结转（g3 贸易货轮 / r5 给对方的那份）：下回合开局在 cap 之上叠加，随即清零
@@ -773,6 +819,18 @@ export function api(st: BattleState, side: BattleSide): BattleApi {
     carryMana(n) { S(st, side).manaCarry += n; },
     carryManaFoe(n) { S(st, foe).manaCarry += n; },
     capUp(n) { S(st, side).capBonus += n; },
+    // 【2026-12 用户表格】给**别的单位**加关键词（h5 苦修者母舰：相邻友舰获得「锁链」）。
+    // 为什么需要独立方法：此前引擎没有"给别的单位加关键词"的入口；且玩家要看得出发生了什么，
+    // 所以日志只在这一处写（卡里不再各自 log 一份）。
+    taunt(u) {
+      if (!u) return;
+      if (kwOn(u.kw.taunt)) { log(st, `  锁链：${u.name} 已带有「锁链」`); return; }
+      u.kw.taunt = true;
+      log(st, `  锁链：${u.name} 获得「锁链」`);
+    },
+    // 【2026-12 用户表格】g1 / g4：压制敌方**下个回合**的指挥度，只 1 回合（startTurn 兑现后清除）
+    holdFoeCap() { S(st, foe).capHold = true; log(st, '  【指挥度】敌方下回合指挥度停止增长'); },
+    fixFoeCap(n) { S(st, foe).capFixed = n; log(st, `  【指挥度】敌方下回合指挥度固定为 ${n}`); },
     costReduce(n) { S(st, side).costReduce += n; },
     summon(cardId) {
       const b = S(st, side).board, slot = firstEmpty(b);
@@ -827,7 +885,7 @@ export function api(st: BattleState, side: BattleSide): BattleApi {
 
 // ---------------- 待选择效果（玩家指定目标） ----------------
 export const PENDING_LABEL: Record<string, string> = { copy: '记忆掠夺者', smite: '神罚', freeze: '冻结', revive: '召回', steal: '控制', thaw: '醒觉' };
-export const PENDING_HINT: Record<string, string> = { copy: '双方场上都可以', smite: '敌方场上', freeze: '敌方场上', revive: '点下方墓地里的友舰', steal: '敌方场上', thaw: '己方被冻结的战舰' };
+export const PENDING_HINT: Record<string, string> = { copy: '敌方场上', smite: '敌方场上', freeze: '敌方场上', revive: '点下方墓地里的友舰', steal: '敌方场上', thaw: '己方被冻结的战舰' };
 
 /** 完成「待选择」的一次点击：need>1 时要收满才结算 */
 export function resolvePending(st: BattleState, uid: string): BattleResult {
