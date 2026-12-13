@@ -427,7 +427,7 @@ function TradePanel({ factions, ship, factionPrices, factionSellMultipliers, bla
             {currentFaction && (
               <div className="bg-slate-800/60 rounded-lg p-4 mb-4 flex gap-4 items-start">
                 <img
-                  src={`/specialty/${currentFaction.id}.png`}
+                  src={`/specialty/${currentFaction.id}.webp`}
                   alt={currentFaction.specialtyName}
                   onError={(e) => { (e.target as HTMLImageElement).style.display='none'; }}
                   className="w-[80px] h-[80px] md:w-[150px] md:h-[150px] rounded-lg object-cover border border-slate-700 flex-shrink-0"
@@ -527,7 +527,7 @@ function TradePanel({ factions, ship, factionPrices, factionSellMultipliers, bla
                       <div key={fid} className={`rounded-lg p-3 ${sellFaction === fid ? 'border border-yellow-500 bg-yellow-900/10' : isLocal ? 'border border-red-700/30 bg-red-950/10' : 'border border-slate-700 bg-slate-800/40'}`}>
                         <div className="flex items-center justify-between gap-3">
                           <img
-                            src={`/specialty/${fid}.png`}
+                            src={`/specialty/${fid}.webp`}
                             alt={f.specialtyName}
                             onError={(e) => { (e.target as HTMLImageElement).style.display='none'; }}
                             className="w-[60px] h-[60px] md:w-[150px] md:h-[150px] rounded-lg object-cover border border-slate-700 flex-shrink-0"
@@ -747,7 +747,7 @@ function TradePanel({ factions, ship, factionPrices, factionSellMultipliers, bla
                   <div className="bg-slate-800/60 rounded-lg p-3">
                     <div className="flex items-center gap-3 mb-3">
                       <img
-                        src={`/specialty/${blackFactionData.id}.png`}
+                        src={`/specialty/${blackFactionData.id}.webp`}
                         alt={blackFactionData.specialtyName}
                         onError={(e) => { (e.target as HTMLImageElement).style.display='none'; }}
                         className="w-12 h-12 rounded-lg object-cover border border-slate-700 flex-shrink-0"
