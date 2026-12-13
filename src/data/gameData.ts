@@ -401,12 +401,14 @@ export const RECIPES: Recipe[] = [
   { id: 'p36', productName: '量子计算阵列', description: '量子簇级联的超算阵列', inputs: [{ materialId: 'quantum', amount: 22 }, { materialId: 'silicon', amount: 55 }, { materialId: 'dark_matter', amount: 9 }], productionTurns: 5 },
   { id: 'p37', productName: '暗物质聚变炉', description: '暗物质湮灭驱动的聚变反应炉', inputs: [{ materialId: 'dark_matter', amount: 20 }, { materialId: 'quantum', amount: 11 }, { materialId: 'gold_ore', amount: 17 }], productionTurns: 5 },
   // 6回合
-  { id: 'p38', productName: '碳基生态培育舱', description: '碳基生态的独立生命培育舱体', inputs: [{ materialId: 'carbon', amount: 250 }, { materialId: 'oil', amount: 35 }, { materialId: 'silicon', amount: 55 }], productionTurns: 6 },
-  { id: 'p39', productName: '硅基智慧核心', description: '硅基生命的自主智慧运算核心', inputs: [{ materialId: 'silicon', amount: 125 }, { materialId: 'gold_ore', amount: 25 }, { materialId: 'carbon', amount: 100 }], productionTurns: 6 },
-  { id: 'p40', productName: '泰坦级能量核心', description: '泰坦级能量汇聚与存储核心', inputs: [{ materialId: 'oil', amount: 62 }, { materialId: 'carbon', amount: 90 }, { materialId: 'silicon', amount: 81 }], productionTurns: 6 },
-  { id: 'p41', productName: '黄金行星仪', description: '黄金精工打造的行星模型仪器', inputs: [{ materialId: 'gold_ore', amount: 42 }, { materialId: 'quantum', amount: 14 }, { materialId: 'oil', amount: 31 }], productionTurns: 6 },
-  { id: 'p42', productName: '量子奇点引擎', description: '逼近奇点的量子计算引擎', inputs: [{ materialId: 'quantum', amount: 28 }, { materialId: 'silicon', amount: 70 }, { materialId: 'dark_matter', amount: 11 }], productionTurns: 6 },
-  { id: 'p43', productName: '暗能奇点反应堆', description: '暗物质驱动的奇点级能源核心', inputs: [{ materialId: 'dark_matter', amount: 25 }, { materialId: 'quantum', amount: 14 }, { materialId: 'gold_ore', amount: 21 }], productionTurns: 6 },
+  // 6回合单原料出口（p38~p43）：每种原料一个出口，基准价 = 原料基准成本 + 7500，
+  // 六个产品每批毛利相同（7500/6回合），用途是消耗后期堆积原料，不是赚钱手段。
+  { id: 'p38', productName: '碳基生态培育舱', description: '碳基生态的独立生命培育舱体', inputs: [{ materialId: 'carbon', amount: 500 }], productionTurns: 6 },
+  { id: 'p39', productName: '硅基智慧核心', description: '硅基生命的自主智慧运算核心', inputs: [{ materialId: 'silicon', amount: 300 }], productionTurns: 6 },
+  { id: 'p40', productName: '泰坦级能量核心', description: '泰坦级能量汇聚与存储核心', inputs: [{ materialId: 'oil', amount: 300 }], productionTurns: 6 },
+  { id: 'p41', productName: '黄金行星仪', description: '黄金精工打造的行星模型仪器', inputs: [{ materialId: 'gold_ore', amount: 300 }], productionTurns: 6 },
+  { id: 'p42', productName: '量子奇点引擎', description: '逼近奇点的量子计算引擎', inputs: [{ materialId: 'quantum', amount: 300 }], productionTurns: 6 },
+  { id: 'p43', productName: '暗能奇点反应堆', description: '暗物质驱动的奇点级能源核心', inputs: [{ materialId: 'dark_matter', amount: 300 }], productionTurns: 6 },
 ];
 
 // 产品售价波动范围（每个产品独立）
@@ -500,12 +502,13 @@ export const INITIAL_PRODUCTS: Omit<Product, 'sellPrices' | 'currentSellPrice' |
   { id: 'p35', name: '星际纪念金币', description: '黄金铸造的限量星际纪念钱币', baseSellPrice: 26100 },
   { id: 'p36', name: '量子计算阵列', description: '量子簇级联的超算阵列', baseSellPrice: 25900 },
   { id: 'p37', name: '暗物质聚变炉', description: '暗物质湮灭驱动的聚变反应炉', baseSellPrice: 26100 },
+  // 6回合单原料出口：基准价 = 原料基准成本 + 7500，六者每批毛利相同（用途是消耗堆积原料）。
   { id: 'p38', name: '碳基生态培育舱', description: '碳基生态的独立生命培育舱体', baseSellPrice: 32500 },
-  { id: 'p39', name: '硅基智慧核心', description: '硅基生命的自主智慧运算核心', baseSellPrice: 32500 },
-  { id: 'p40', name: '泰坦级能量核心', description: '泰坦级能量汇聚与存储核心', baseSellPrice: 32500 },
-  { id: 'p41', name: '黄金行星仪', description: '黄金精工打造的行星模型仪器', baseSellPrice: 32600 },
-  { id: 'p42', name: '量子奇点引擎', description: '逼近奇点的量子计算引擎', baseSellPrice: 32600 },
-  { id: 'p43', name: '暗能奇点反应堆', description: '暗物质驱动的奇点级能源核心', baseSellPrice: 32600 },
+  { id: 'p39', name: '硅基智慧核心', description: '硅基生命的自主智慧运算核心', baseSellPrice: 37500 },
+  { id: 'p40', name: '泰坦级能量核心', description: '泰坦级能量汇聚与存储核心', baseSellPrice: 67500 },
+  { id: 'p41', name: '黄金行星仪', description: '黄金精工打造的行星模型仪器', baseSellPrice: 97500 },
+  { id: 'p42', name: '量子奇点引擎', description: '逼近奇点的量子计算引擎', baseSellPrice: 142500 },
+  { id: 'p43', name: '暗能奇点反应堆', description: '暗物质驱动的奇点级能源核心', baseSellPrice: 157500 },
 ];
 
 export function createProducts(): Product[] {

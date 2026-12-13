@@ -305,6 +305,30 @@ export function migrateSave(loaded: GameState): GameState {
       } : s.colony,
     }));
   }
+  // 6回合单原料出口（p38~p43）重定价：旧档的 products[].baseSellPrice 仍是旧值
+  // （32,500 / 32,600），而新配方只吃一种原料，不重定价会按旧基准价倒挂。
+  // **幂等**：只在 baseSellPrice 仍等于旧值时迁移一次；新开档/已迁移档直接跳过。
+  // 价格历史按同一比例缩放，保留原有走势；p38 基准价没变，不需要迁移。
+  const REPRICED_PRODUCTS: Record<string, { from: number; to: number }> = {
+    p39: { from: 32500, to: 37500 },
+    p40: { from: 32500, to: 67500 },
+    p41: { from: 32600, to: 97500 },
+    p42: { from: 32600, to: 142500 },
+    p43: { from: 32600, to: 157500 },
+  };
+  if (loaded.products) {
+    loaded.products = loaded.products.map((p) => {
+      const r = REPRICED_PRODUCTS[p.id];
+      if (!r || p.baseSellPrice !== r.from) return p;
+      const ratio = r.to / r.from;
+      return {
+        ...p,
+        baseSellPrice: r.to,
+        currentSellPrice: Math.max(10, Math.round((p.currentSellPrice || r.from) * ratio)),
+        sellPrices: (p.sellPrices || []).map((v) => Math.max(10, Math.round(v * ratio))),
+      };
+    });
+  }
   // v11：舰队战损补充。**幂等**补齐（正常读档已在 stateFromSave 做过；这里兼顾直接调用本函数
   // 的脚本/手搓状态），不改任何既有字段的语义。
   loaded.reinforcements = loaded.reinforcements || [];
