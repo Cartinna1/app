@@ -1,4 +1,4 @@
-import type { Mothership, Stock, RawMaterial, Product, Recipe } from '@/types/game';
+import type { Mothership, Stock, RawMaterial, Product, Recipe, RedeemReward } from '@/types/game';
 import { createGalaxyState } from './galaxy/nodes';
 import type { StockRefillDef } from './stockRefills';
 
@@ -529,22 +529,51 @@ export function createProducts(): Product[] {
 
 
 // ==================== 兑换码（30组固定6位数字，可重复使用）====================
-// 分布: 10个500, 5个1000, 5个2000, 5个3000, 3个5000, 2个10000
-
-export const REDEEM_CODES: Record<string, number> = {
-  // 500金币 x10
-  '412112': 500, '594859': 500, '196906': 500, '886176': 500, '706749': 500,
-  '792548': 500, '771130': 500, '212436': 500, '745518': 500, '384533': 500,
-  // 1000金币 x5
-  '100511': 1000, '585325': 1000, '212016': 1000, '258463': 1000, '133694': 1000,
-  // 2000金币 x5
-  '735706': 2000, '258726': 2000, '571396': 2000, '825752': 2000, '576195': 2000,
-  // 3000金币 x5
-  '706766': 3000, '894164': 3000, '833287': 3000, '181041': 3000, '999630': 3000,
-  // 5000金币 x3
-  '168203': 5000, '553879': 5000, '986448': 5000,
-  // 10000金币 x2
-  '377425': 10000, '624987': 10000,
+// 奖励结构 = types/game.ts 的 RedeemReward：{ gold?, stardust?, food?, materials?, planetGoods? }
+// 2026-12 口径：**每个码的奖励面值都是 20,000 金币**（原 2 个 10,000 金币码 → 20,000 金币；
+// 其余 28 个 → 等值 20,000 的原料 / 星尘 / 食物 / 星产，见下）。
+// 折算口径（一律取数据表锚点，不要另写第二套数值）：
+//   · 原料 / 星产 = INITIAL_MATERIALS / PLANET_GOODS 的 basePrice；
+//   · 食物 = exchangeRates.FOOD_GOLD_PRICE（800）；
+//   · 星尘 = 星尘集市 gold5000（2 星尘 → 5,000 金币）→ 2,500 金币/个。
+// 改动前先出前后对比表（AGENTS 第七节）。
+export const REDEEM_CODES: Record<string, RedeemReward> = {
+  // ===== 原 500 金币段（10 个）：材料 / 食物 / 星尘 =====
+  '412112': { materials: { dark_matter: 40 } },                                  // 暗物质×40 = 20,000
+  '594859': { materials: { quantum: 40, carbon: 40 } },                          // 量子簇×40 + 碳块×40 = 20,000
+  '196906': { materials: { gold_ore: 40, oil: 40 } },                            // 黄金×40 + 石油×40 = 20,000
+  '886176': { materials: { silicon: 120, carbon: 160 } },                        // 硅片×120 + 碳块×160 = 20,000
+  '706749': { materials: { oil: 100 } },                                         // 石油×100 = 20,000
+  '792548': { materials: { carbon: 200, silicon: 100 } },                        // 碳块×200 + 硅片×100 = 20,000
+  '771130': { food: 25 },                                                        // 食物×25 = 20,000
+  '212436': { food: 20, materials: { dark_matter: 8 } },                         // 食物×20 + 暗物质×8 = 20,000
+  '745518': { stardust: 8 },                                                     // 星尘×8 = 20,000
+  '384533': { stardust: 4, materials: { dark_matter: 20 } },                     // 星尘×4 + 暗物质×20 = 20,000
+  // ===== 原 1,000 金币段（5 个）：材料 =====
+  '100511': { materials: { silicon: 200 } },                                     // 硅片×200 = 20,000
+  '585325': { materials: { carbon: 400 } },                                      // 碳块×400 = 20,000
+  '212016': { materials: { quantum: 40, carbon: 40 } },                          // 量子簇×40 + 碳块×40 = 20,000
+  '258463': { materials: { dark_matter: 20, gold_ore: 20, oil: 20 } },           // 暗物质×20 + 黄金×20 + 石油×20 = 20,000
+  '133694': { materials: { gold_ore: 40, oil: 40 } },                            // 黄金×40 + 石油×40 = 20,000
+  // ===== 原 2,000 金币段（5 个）：星产 =====
+  '735706': { planetGoods: { ruin_core: 20, salt_core: 4, frost_crystal: 10 } }, // 16,000 + 1,200 + 2,800 = 20,000
+  '258726': { planetGoods: { vita_essence: 25, ruin_core: 15 } },                // 8,000 + 12,000 = 20,000
+  '571396': { planetGoods: { spore_fiber: 50, salt_core: 30 } },                 // 11,000 + 9,000 = 20,000
+  '825752': { planetGoods: { frost_crystal: 20, ruin_core: 18 } },               // 5,600 + 14,400 = 20,000
+  '576195': { planetGoods: { magnet_stone: 20, salt_core: 20, ruin_core: 10 } }, // 6,000 + 6,000 + 8,000 = 20,000
+  // ===== 原 3,000 金币段（5 个）：星尘 / 食物 / 星产 =====
+  '706766': { stardust: 8 },                                                     // 星尘×8 = 20,000
+  '894164': { food: 25 },                                                        // 食物×25 = 20,000
+  '833287': { planetGoods: { tundra_mat: 25, lumen_algae: 25, magnet_stone: 25 } }, // 5,500 + 7,000 + 7,500 = 20,000
+  '181041': { planetGoods: { sand_crystal: 20, vita_essence: 20, magnet_stone: 28 } }, // 5,200 + 6,400 + 8,400 = 20,000
+  '999630': { planetGoods: { ruin_core: 15, salt_core: 16, vita_essence: 10 } },  // 12,000 + 4,800 + 3,200 = 20,000
+  // ===== 原 5,000 金币段（3 个）：星尘 / 食物 / 星产 =====
+  '168203': { stardust: 8 },                                                     // 星尘×8 = 20,000
+  '553879': { food: 20, materials: { dark_matter: 8 } },                         // 食物×20 + 暗物质×8 = 20,000
+  '986448': { planetGoods: { spore_fiber: 50, salt_core: 30 } },                 // 11,000 + 9,000 = 20,000
+  // ===== 原 10,000 金币段（2 个）：直接给 20,000 金币 =====
+  '377425': { gold: 20000 },
+  '624987': { gold: 20000 },
 };
 
 // 已删除临时测试码（原 REDEEM_STARDUST_CODES / 'TEST5000' 白送 5000 星尘）：

@@ -413,6 +413,17 @@ export interface Reinforcement {
   waiting: 'travel' | 'hold';
 }
 
+/** 兑换码奖励：字段都可选（至少一项）。面值与折算口径见 `data/gameData.ts` 的 `REDEEM_CODES` 注释。 */
+export interface RedeemReward {
+  gold?: number;
+  stardust?: number;
+  food?: number;
+  /** 原料 id → 数量（`ship.materials`） */
+  materials?: Record<string, number>;
+  /** 星产 id → 数量（`state.mining.goods`，不进 `materials`） */
+  planetGoods?: Partial<Record<PlanetGoodId, number>>;
+}
+
 export interface GameState {
   phase: 'select' | 'playing' | 'ended';
   turn: number;

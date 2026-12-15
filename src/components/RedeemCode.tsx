@@ -35,10 +35,10 @@ function RedeemCode({ shipIndex, redeemedCodes, onRedeem }: RedeemCodeProps) {
     <div>
       <h2 className="text-2xl font-bold text-white mb-4 flex items-center gap-2">
         <Gift size={24} className="text-pink-400" />
-        金币券兑换
+        兑换码
       </h2>
       <p className="text-sm text-slate-400 mb-6">
-        输入兑换码获取金币奖励。
+        输入兑换码获取奖励（金币、星尘、食物、原料或星产）。
       </p>
 
       <div className="max-w-md">
@@ -98,6 +98,7 @@ function RedeemCode({ shipIndex, redeemedCodes, onRedeem }: RedeemCodeProps) {
           <h3 className="text-sm font-bold text-slate-400 mb-2">说明</h3>
           <ul className="text-xs text-slate-500 space-y-1">
             <li>兑换码为6位纯数字</li>
+            <li>奖励可能是金币、星尘、食物、原料或星产</li>
             <li>每个兑换码一局游戏内只能用一次（任意舰队使用后全局锁定）</li>
             <li>点击「重置游戏」开始新游戏后，所有兑换码恢复可用</li>
             <li>输入错误不会扣减任何资源</li>
