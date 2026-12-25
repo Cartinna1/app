@@ -3,6 +3,7 @@
 // 跃迁、投资收益、贷款还款等所有"每艘母舰"级别的回合结算。
 
 import type { Mothership, Stock, RawMaterial, Product } from '@/types/game';
+import type { StarIndustryState } from '@/types/starTech';
 import { RECIPES, MOTHERSHIP_ID_UNITY, MOTHERSHIP_ID_SINGULARITY_SEEKER } from '@/data/gameData';
 import { getShipTotalAssets } from '@/lib/game/assets';
 import { ALL_MATERIAL_IDS, BASIC_MATERIAL_IDS } from '@/data/materialNames';
@@ -30,14 +31,16 @@ export function famineHalveGold(food: number, amount: number): number {
 
 /** 处理单艘母舰的回合推进；内部先浅拷贝再改写，返回新 ship 对象。
  *  `planetGoods` = 星产库存（`mining.goods`）：星产计入总资产（§12.7 S1），
- *  股息 / 誊录仪按总资产结算，故必须与总览用**同一个**总资产口径（`lib/game/assets`）。 */
+ *  股息 / 誊录仪按总资产结算，故必须与总览用**同一个**总资产口径（`lib/game/assets`）。
+ *  `starIndustry`（可选）= 星工仓库：Q2 口径（特材+制品都按 basePrice J）累计入总资产；不传则旧口径不变。 */
 export function processShipTurn(
   ship: Mothership,
   turn: number,
   stocks: Stock[],
   mats: RawMaterial[],
   prods: Product[],
-  planetGoods: Record<string, number> = {}
+  planetGoods: Record<string, number> = {},
+  starIndustry?: StarIndustryState
 ): Mothership {
   const s = { ...ship };
 
@@ -98,7 +101,7 @@ export function processShipTurn(
 
   // 万众一心股息（MOTHERSHIP_ID_UNITY）- 饥荒减半
   if (s.id === MOTHERSHIP_ID_UNITY) {
-    const div = famineHalveGold(s.food, getAssetPercentIncome(getShipTotalAssets(s, stocks, mats, prods, planetGoods)));
+    const div = famineHalveGold(s.food, getAssetPercentIncome(getShipTotalAssets(s, stocks, mats, prods, planetGoods, starIndustry)));
     if (div > 0) {
       s.gold += div;
       checkBankrupt();
@@ -128,7 +131,7 @@ export function processShipTurn(
 
   // 遗物「誊录仪」——每回合 +1% 总资产金币（百分比走 shipIncome.ASSET_INCOME_PCT）
   if (s.relics.some((r) => r.id === RELIC_TRANSCRIBER)) {
-    const bonus = famineHalveGold(s.food, getAssetPercentIncome(getShipTotalAssets(s, stocks, mats, prods, planetGoods)));
+    const bonus = famineHalveGold(s.food, getAssetPercentIncome(getShipTotalAssets(s, stocks, mats, prods, planetGoods, starIndustry)));
     if (bonus > 0) {
       s.gold += bonus;
       checkBankrupt();

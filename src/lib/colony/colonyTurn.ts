@@ -3,6 +3,7 @@
 
 import type { Mothership } from '@/types/game';
 import type { Colony } from '@/types/colony';
+import type { StarIndustryState } from '@/types/starTech';
 import { ALL_PLANETS } from '@/data/colony/planets';
 import { getBuildingDef } from '@/data/colony/buildings';
 import { getTechById, REPEATABLE_TECHS } from '@/data/colony/techs';
@@ -59,10 +60,16 @@ export function getResearchTargetTurns(techId: string, planetTypeId: string | nu
   return targetTurns;
 }
 
-/** 处理殖民地每个回合的推进（在 useTurn 中调用） */
-export function processColonyTurn(ship: Mothership, _turn: number): void {
+/** 处理殖民地每个回合的推进（在 useTurn 中调用）。
+ *  starIndustry 只透传给电力/经济计算（让星工在制 batch 的耗电参与本回合结算），不改变原公式。
+ *  返回本回合 resolveBlackout 的真实判定，供 useTurn 原样传给 processStarIndustryTurn（冻结在制批次）。 */
+export function processColonyTurn(
+  ship: Mothership,
+  _turn: number,
+  starIndustry?: StarIndustryState,
+): { blackout: boolean } {
   const colony = ship.colony;
-  if (!colony || colony.phase === 'inactive') return;
+  if (!colony || colony.phase === 'inactive') return { blackout: false };
 
   // 建设期倒计时（**旧存档兜底**：现在建立殖民地是立即建成，只有改动前存档里的 scouting phase 会走到这里）
   if (colony.phase === 'scouting') {
@@ -78,10 +85,10 @@ export function processColonyTurn(ship: Mothership, _turn: number): void {
         Object.assign(colony, applyColonyFounding(colony, fallback, colony.planetName || '新家园'));
       }
     }
-    return;
+    return { blackout: false };
   }
 
-  if (colony.phase !== 'active') return;
+  if (colony.phase !== 'active') return { blackout: false };
 
   // 重置本回合招募累计（每回合招募上限）
   colony.recruitedThisTurn = 0;
@@ -107,7 +114,11 @@ export function processColonyTurn(ship: Mothership, _turn: number): void {
 
   // ===== 电能计算（在产出计算之前） =====
   if (colony.energy === undefined) colony.energy = 0;
-  const power = computeColonyPower(colony, { relics: ship.relics, permaBonuses: ship.galaxy?.permaBonuses || [] });
+  const power = computeColonyPower(colony, {
+    relics: ship.relics,
+    permaBonuses: ship.galaxy?.permaBonuses || [],
+    starIndustry,
+  });
   // 停电免疫（数据驱动：levelExtras.blackoutImmune，如 L22 诺娃·永昼 Lv3 余晖脉冲）
   // + 考古永久加成「永续光」的停电保护（没有 L22 也能生效）
   const permGuardTurns = getPermaBonusValue(ship.galaxy?.permaBonuses, 'blackoutGuardTurns');
@@ -125,7 +136,13 @@ export function processColonyTurn(ship: Mothership, _turn: number): void {
   const blackout = resolved.blackout;
 
   // ===== 建筑产出 + 领袖每回合特效（统一走 economy 模块） =====
-  const eco = computeColonyEconomy(colony, { blackout, random: true, relics: ship.relics, permaBonuses: ship.galaxy?.permaBonuses || [] });
+  const eco = computeColonyEconomy(colony, {
+    blackout,
+    random: true,
+    relics: ship.relics,
+    permaBonuses: ship.galaxy?.permaBonuses || [],
+    starIndustry,
+  });
   const totalRP = eco.research;
 
   for (const [mid, n] of Object.entries(eco.materials)) {
@@ -214,6 +231,8 @@ export function processColonyTurn(ship: Mothership, _turn: number): void {
 
   // 远征回合推进（领袖剧情树）
   processExpeditionTurn(colony);
+
+  return { blackout };
 }
 
 /** 每回合招募人口上限（基础5 + 领袖 recruitCapPerTurn + 终极技能 recruitCap 目标）——单一真值，UI 与逻辑共用 */

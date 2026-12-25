@@ -482,7 +482,7 @@ const ROOT = path.resolve(__dirname, '..');
   // ==========================================================================
   console.log('\n[9] 存档 v11 往返 / v10 旧档兜底');
   {
-    check(SAVE_VERSION === 11, '⑨-1 SAVE_VERSION = 11', String(SAVE_VERSION));
+    check(SAVE_VERSION === 12, '⑨-1 SAVE_VERSION = 12（当前版本；本组继续回归 v11 战损补充）', String(SAVE_VERSION));
     const init = createInitialGameState();
     check(eq(init.reinforcements, []), '⑨-2 新开局 reinforcements = []', J(init.reinforcements));
 

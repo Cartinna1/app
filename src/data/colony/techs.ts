@@ -1,5 +1,6 @@
 import type { ResearchTech } from '@/types/colony';
 import { BUILDING_QUANTUM_LAB, BUILDING_FUSION_PLANT } from './buildings';
+import { STAR_TECHS } from '@/data/starTech/techs';
 
 export const ALL_TECHS: ResearchTech[] = [
   // ===== T1 都市级穹顶理论 =====
@@ -179,6 +180,22 @@ export const ALL_TECHS: ResearchTech[] = [
   { id: 'T46', name: '前哨指挥学', unlocksBuilding: 'B44',
     description: '"前哨不是钉子，是一只按在矿脉上的手。"',
     costRP: 1600, researchTurns: 4, prerequisites: ['T37', 'T43'], costGoods: { ruin_core: 10 } },
+
+  // ===== 星工科技（阶段 4A：T47~T65，由 data/starTech/techs 的 StarTechDef 适配）=====
+  // 星工源数据用 rp/turns/phase；ResearchTech 用 costRP/researchTurns/starPhase（映射、不直接 spread）。
+  // costStarItems = 开始研究时一次性扣的星工样件（T47 = {} 无额外消耗）；解锁配方明细走
+  // STAR_TECH_BY_ID[id].unlocksRecipeIds（不另存第二份状态）。
+  ...STAR_TECHS.map((t): ResearchTech => ({
+    id: t.id,
+    name: t.name,
+    description: t.description,
+    costRP: t.rp,
+    researchTurns: t.turns,
+    prerequisites: [...t.prerequisites],
+    ...(t.unlocksBuilding ? { unlocksBuilding: t.unlocksBuilding } : {}),
+    costStarItems: { ...t.costStarItems },
+    starPhase: t.phase,
+  })),
 ];
 
 export function getTechById(id: string): ResearchTech | undefined {

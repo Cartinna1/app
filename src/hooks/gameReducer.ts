@@ -3,6 +3,8 @@ import type { BattleAction, BattleFleet, BattleFleetContribution, BattleSettleme
 import { getMaterialName } from '@/data/materialNames';
 import { lostShipEntries, lostShipsText } from '@/lib/battle/rewards';
 import { createInitialMiningState } from '@/lib/mining/miningTurn';
+import { createInitialStarIndustryState } from '@/lib/starTech/state';
+import { addStarItems, deductStarItems } from '@/lib/starTech/inventory';
 
 /** 事件记录里"永久损失"那一小段（唯一拼接处：明细串由 `rewards.lostShipsText` 产出）：
  *  有损失 → `；永久损失 22 艘（孢子浮囊 ×2、…）`；无损失 → 空串（不许渲染成半句）。 */
@@ -18,7 +20,7 @@ import { BLACK_MARKET_DEFAULT } from '@/data/exchangeRates';
 import { rollMarketBuyStock, rollMarketSellDemand } from '@/lib/turn/factionTurn';
 import { createUid } from '@/lib/id';
 import { migrateSave } from '@/lib/save';
-import { getCurrentFactionId, tradeHereBlock } from '@/lib/galaxy/access';
+import { getCurrentFactionId } from '@/lib/galaxy/access';
 import { createBattle, cloneBattleState, deploy, attack, endTurn, resolvePending, aiTurn, BODY_HP } from '@/lib/battle/engine';
 import {
   RAID_LOOT_EVENT,
@@ -93,8 +95,7 @@ import {
 } from '@/lib/mining/miningTurn';
 import { colonyNodeIdOf, hasOutpost } from '@/lib/mining/miningView';
 import { starOutputBonusOf, starUpkeepTargets, playerBodyHp } from '@/lib/colony/starBuildings';
-import { getPlanetGoodSellUnitPrice, getPlanetGoodSellRevenue } from '@/lib/turn/tradePrice';
-import { getPlanetGood, getPlanetGoodByNode } from '@/data/planetGoods';
+import { getPlanetGoodByNode } from '@/data/planetGoods';
 import { getGalaxyTurns } from '@/lib/galaxy/graph';
 import { getBlockedNodeIds } from '@/lib/galaxy/access';
 
@@ -161,6 +162,8 @@ export function createInitialGameState(): GameState {
     lairClearedTurn: {},
     // 星产与开采（v10）：全部矿点未占有、库存全 0（唯一兜底点见 lib/save.stateFromSave）
     mining: createInitialMiningState(),
+    // 星工制造（v12）：空库存/空产线、24 个制品行情以 basePrice 起算、图鉴为空（每次新建，不共享引用）
+    starIndustry: createInitialStarIndustryState(),
     // 悬赏战斗归属（**运行期字段，不进存档**）：null = 当前这场战斗不是悬赏战。
     bountyBattleId: null,
   };
@@ -1082,37 +1085,6 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       };
     }
 
-    case 'SELL_PLANET_GOODS': {
-      const ship = state.ships[0];
-      if (!ship || action.quantity <= 0) return state;
-      const def = getPlanetGood(action.goodId);
-      if (!def) return state;
-      // 卖出星产与特产**同一条贸易前置守卫**（跃迁中 / 不在势力星系 → 不收）。唯一真值 =
-      // `lib/galaxy/access.tradeHereBlock`（贸易面板显示、useTrade 买/卖与这里共用一句原因）。
-      if (tradeHereBlock(ship)) return state;
-      // ⚠ 数量与可卖上限**同一个真值**（mining.goods），不另算（AGENTS §12.8 H6）
-      const have = state.mining.goods[action.goodId] ?? 0;
-      const qty = Math.min(Math.floor(action.quantity), have);
-      if (qty <= 0) return state;
-      // 单价与总收益的唯一真值 = lib/turn/tradePrice（受声望与距离折价、不受特产 buff 影响；
-      // 与贸易面板 planetGoodTradeRows 同源 —— 显示与实收不会差 1）
-      const factionId = getCurrentFactionId(ship);
-      const reputation = factionId && state.factionReputation ? (state.factionReputation[factionId] ?? 0) : 0;
-      const sellMultiplier = factionId && state.factionSellMultipliers ? (state.factionSellMultipliers[factionId] ?? 1) : 1;
-      const unitPrice = getPlanetGoodSellUnitPrice(def.basePrice, reputation, sellMultiplier);
-      const gain = getPlanetGoodSellRevenue(unitPrice, qty);
-      const next = { ...ship, materials: { ...(ship.materials || {}) }, gold: (ship.gold || 0) + gain };
-      pushGoldLog(next, state.turn, gain, `出售星产（${def.name} ×${qty}）`);
-      return {
-        ...state,
-        ships: [next, ...state.ships.slice(1)],
-        mining: {
-          ...state.mining,
-          goods: { ...state.mining.goods, [action.goodId]: have - qty },
-        },
-      };
-    }
-
     case 'TICK_MINING': {
       // 每回合推进（useTurn 派发，位置在 TICK_BATTLE_STATE 之后）：
       //   · 产出 / 仓满 / 宽限递减 / 停产 / 占点抵达 / 清剿计时 —— 全部由 processMiningTurn 一处算
@@ -1222,16 +1194,20 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       // ② 扣费走 lib/turn/resourceCost 那一套（clone 母舰 → payCost → pushGoldLog），
       //    **不在 reducer 里自己写扣资源**（AGENTS 第三节）。
       const next: Mothership = { ...ship, materials: { ...(ship.materials || {}) } };
-      const cost = flattenCost(buildCost(action.cardId, ship.colony));
+      const price = buildCost(action.cardId, ship.colony);
+      const cost = flattenCost(price);
       payCost(next, ship.colony, cost);
       // 金币流水里写**卡名**（内部 cardId 不许露给玩家；走统一查询口 getCardDef）
       if (cost.gold) {
         const cardName = getCardDef(action.cardId)?.name || action.cardId;
         pushGoldLog(next, state.turn, -cost.gold, `建造战舰（${cardName}）`);
       }
+      // 星工实物（阶段 4A）：固定整件，不参与上面的百分比折扣；canEnqueue 已先挡住不足。
+      // deductStarItems 纯函数返回新对象，不 mutate state.starIndustry。
+      const starIndustry = deductStarItems(state.starIndustry, price.starItems);
       // ③ 入队：同时建造位有空则直接开工，否则排队（enqueueBuild 决定，判定不在这里重算）
       const { queue } = enqueueBuild(state, state.buildQueue, action.cardId);
-      return { ...state, ships: [next, ...state.ships.slice(1)], buildQueue: queue };
+      return { ...state, ships: [next, ...state.ships.slice(1)], buildQueue: queue, starIndustry };
     }
 
     case 'CANCEL_BUILD': {
@@ -1246,7 +1222,9 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         ? restoreLostShips(state.fleets, item.replenishFor, [item.cardId])
         : state.fleets;
       const ship = state.ships[0];
-      if (!ship) return { ...state, buildQueue, fleets };
+      // 星工实物**全额**退回实付原数（缺省 / 旧队列 = {}，不退也不崩）；金币/合金/原料比例仍按 refundFromPaid
+      const starIndustry = addStarItems(state.starIndustry, refund.starItems);
+      if (!ship) return { ...state, buildQueue, fleets, starIndustry };
       // 返还按**实付成本**（item.cost）算：金币 ×0.4、合金与原料 ×0.7，与殖民地取消建造同口径
       const next: Mothership = { ...ship, materials: { ...(ship.materials || {}) } };
       for (const [matId, amount] of Object.entries(refund.materials)) {
@@ -1256,7 +1234,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       next.gold += refund.gold;
       // ⚠ pushGoldLog 必须在金币改完之后调（它读当前金币当 balanceAfter，AGENTS-附录.md 10.2）
       if (refund.gold) pushGoldLog(next, state.turn, refund.gold, '取消造舰返还');
-      return { ...state, ships: [next, ...state.ships.slice(1)], buildQueue, fleets };
+      return { ...state, ships: [next, ...state.ships.slice(1)], buildQueue, fleets, starIndustry };
     }
 
     // ==================== 舰队战损补充（saveVersion 11） ====================
@@ -1277,8 +1255,10 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       if (plan.cost.gold) {
         pushGoldLog(next, state.turn, -plan.cost.gold, `补充舰队（${fleet.name} ×${plan.enqueue.length} 艘）`);
       }
+      // 星工实物：replenishPlan 已按投影预算校验；这里按 plan 的聚合实扣一次（纯函数返回新对象）
+      const starIndustry = deductStarItems(state.starIndustry, plan.cost.starItems);
       // ② 逐张入队，并打上 `replenishFor`（完工后由 useTurn 走补给投递，而不是直接进卡库）
-      const withShips: GameState = { ...state, ships: [next, ...state.ships.slice(1)] };
+      const withShips: GameState = { ...state, ships: [next, ...state.ships.slice(1)], starIndustry };
       let queue = state.buildQueue;
       for (const cardId of plan.enqueue) {
         queue = enqueueBuild(withShips, queue, cardId, action.fleetId).queue;

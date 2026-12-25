@@ -1,5 +1,7 @@
 import type { BuildingDef } from '@/types/colony';
 import { MATERIAL_NAME_MAP } from '@/data/materialNames';
+import { STAR_BUILDINGS as STAR_TECH_BUILDING_DEFS } from '@/data/starTech/buildings';
+import { STAR_RECIPES } from '@/data/starTech/index';
 
 // 建筑 ID 常量（单一真值：逻辑层按建筑效果判断一律引用）
 export const BUILDING_QUANTUM_LAB = 'B26';  // 量子实验室（研究产出翻倍）
@@ -108,6 +110,11 @@ export const FULL_BUILDINGS: BuildingDef[] = [
   { id: BUILDING_LUMEN_LAB, name: '荧光生物室', description: '荧光藻在暗室里连成一条发光的带子，把矿脉里剩余的那点东西也照出来。', category: 'functional', costGold: 50000, costAlloy: 250, costGoods: { lumen_algae: 12 }, buildTurns: 3, maxCount: 1, minPop: 2, maxPop: 2, requiresTech: 'T44', powerConsumption: 8 },
   { id: BUILDING_MYCELIUM, name: '菌丝保温层', description: '冻菌毯在厂房外壁铺成活着的一层被，热量跑不出去，电表也慢下来。', category: 'functional', costGold: 40000, costAlloy: 200, costGoods: { tundra_mat: 10 }, buildTurns: 3, maxCount: 1, minPop: 1, maxPop: 1, requiresTech: 'T45', powerConsumption: 4 },
   { id: BUILDING_OUTPOST, name: '前哨指挥所', description: '以遗构核为心脏的前沿指挥中枢，替整颗星球的矿脉重新划线。', category: 'functional', costGold: 60000, costAlloy: 400, costGoods: { ruin_core: 8 }, buildTurns: 5, maxCount: 1, minPop: 4, maxPop: 4, requiresTech: 'T46', powerConsumption: 12 },
+
+  // ===== 星工制造建筑（阶段 4A：B45~B54，由 data/starTech/buildings 并入）=====
+  // 定义对象与 STAR_BUILDINGS 是同一份引用（只读数据，不复制字段）；category = 'starTech'。
+  // ⚠ 常驻耗电不走通用循环（economy.ts 对 starTech 跳过）；在制耗电由 starIndustry 动态计。
+  ...STAR_TECH_BUILDING_DEFS,
 ];
 
 /** 根据ID获取建筑定义 */
@@ -139,6 +146,23 @@ const STAR_BUILDING_EFFECTS: Record<string, string> = {
  *  数值一律读 BuildingDef（popCapBonus / cloneInterval / 产出公式），不要在本函数里写死数字。 */
 export function getBuildingEffect(bd: BuildingDef): string {
   const min = bd.minPop, max = bd.maxPop;
+  // 星工制造建筑（B45–B54）：从 STAR_RECIPES 的 buildingId / tier 推导配方数与阶位，不写死数字
+  if (bd.category === 'starTech') {
+    const recipes = STAR_RECIPES.filter((r) => r.buildingId === bd.id);
+    if (recipes.length === 0) return '星工制造专用建筑（在「星工制造」页安排产线）';
+    const tierLabel = (t: number) => (t === 1 ? '一阶' : t === 2 ? '二阶' : '三阶');
+    const tiers = Array.from(new Set(recipes.map((r) => r.tier))).sort((a, b) => a - b);
+    const tierNames = tiers.map(tierLabel);
+    if (recipes.every((r) => r.id.startsWith('M'))) {
+      return `星工材料基座：可生产 ${recipes.length} 种${tierNames.join('/')}特材配方（${recipes[0].id}–${recipes[recipes.length - 1].id}）`;
+    }
+    const tierCounts = tiers.map((t) => recipes.filter((r) => r.tier === t).length);
+    const allSame = tierCounts.every((n) => n === tierCounts[0]);
+    const productText = allSame
+      ? `${tierNames.join('/')}制品各 ${tierCounts[0]} 种`
+      : tiers.map((t, i) => `${tierNames[i]}制品 ${tierCounts[i]} 种`).join('、');
+    return `星工研究院：可生产${productText}（共 ${recipes.length} 种配方）`;
+  }
   // 居住类：人口上限一律读 BuildingDef.popCapBonus（唯一真值，与 calcPopCap 同源；
   // 历史上这里手写「B1 提供5 / B2 提供额外10」，而结算给 B2 +20 → 玩家看到 10 实得 20）
   if (bd.category === 'housing') {

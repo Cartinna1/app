@@ -1,7 +1,6 @@
 import { useReducer, useCallback, useRef } from 'react';
 import type { Mothership, GameState } from '@/types/game';
 import type { BattleAction, PirateBossId, ShipCardId } from '@/types/battle';
-import type { PlanetGoodId } from '@/types/mining';
 import { gameReducer, createInitialGameState } from './gameReducer';
 import { useStock } from './useStock';
 import { useProduction } from './useProduction';
@@ -11,6 +10,7 @@ import { useTrade } from './useTrade';
 import { useGalaxy } from './useGalaxy';
 import { useSave } from './useSave';
 import { useTurn } from './useTurn';
+import { useStarTech } from './useStarTech';
 import { getShipTotalAssets } from '@/lib/game/assets';
 import { MATERIAL_NAME_MAP, ALL_MATERIAL_IDS } from '@/data/materialNames';
 import { ALLOY_GOLD_PRICE, ALLOY_PER_STARDUST, FOOD_GOLD_PRICE, FOOD_PER_ALLOY, FOOD_PER_STARDUST, STARDUST_SHOP, POLICY_REROLL_STARDUST } from '@/data/exchangeRates';
@@ -81,7 +81,8 @@ export function useGameState() {
     [activeEvent]
   );
   const { takeLoan, repayLoan } = useLoan(gameState, dispatch);
-  const { travelToNode, buySpecialty, sellSpecialty, exploreFaction, investFaction, gatherIntel, acceptContract, completeContract, blackMarketBuy } = useTrade(gameState, dispatch, hasUnresolvedEventGuard);
+  const { travelToNode, buySpecialty, sellSpecialty, exploreFaction, investFaction, gatherIntel, acceptContract, completeContract, blackMarketBuy, sellStarProduct } = useTrade(gameState, dispatch, hasUnresolvedEventGuard);
+  const { starSetRecipe, starStartBatch, starStopLine, starStopAll } = useStarTech(dispatch);
   const { autoSave, hasSave, loadSave, exportSave, importSave, resetGame } = useSave(gameState, dispatch);
   /**
    * 读档 / 导入存档成功 → 顺手清掉事件结果卡。
@@ -369,11 +370,11 @@ export function useGameState() {
   );
 
   // 纯函数：计算总资产（不触发更新，按需计算）
-  // 复用全局唯一口径（不含售价加成，含星产库存），与系统判定保持一致。
+  // 复用全局唯一口径（不含售价加成，含星产库存、星工仓库按 basePrice J），与系统判定保持一致。
   const computeShipAssets = useCallback(
     (ship: Mothership): number =>
-      getShipTotalAssets(ship, gameState.stocks, gameState.materials, gameState.products, gameState.mining.goods),
-    [gameState.stocks, gameState.materials, gameState.products, gameState.mining.goods]
+      getShipTotalAssets(ship, gameState.stocks, gameState.materials, gameState.products, gameState.mining.goods, gameState.starIndustry),
+    [gameState.stocks, gameState.materials, gameState.products, gameState.mining.goods, gameState.starIndustry]
   );
 
   // ==================== 舰船卡牌战斗（V1.5 §10） ====================
@@ -491,11 +492,6 @@ export function useGameState() {
   const startMiningRescue = useCallback((nodeId: string, fleetId: string) => {
     dispatch({ type: 'START_MINING_RESCUE', nodeId, fleetId });
   }, []);
-  /** 卖星产（数量与上限同源于 mining.goods，reducer 里夹到持有量） */
-  const sellPlanetGoods = useCallback((goodId: PlanetGoodId, quantity: number) => {
-    dispatch({ type: 'SELL_PLANET_GOODS', goodId, quantity });
-  }, []);
-
   /** 每个游戏回合调用一次（出征 / 掠夺倒计时各减 1）。
    *  ⚠ **真正的 TICK 派发在 `useTurn.nextTurn` 内部**（与 START_BATTLE / ARRIVE_RAID 同一批），
    *    本回调**没有 UI 调用点** —— 保留它只为脚本/调试手动推进倒计时。
@@ -548,6 +544,13 @@ export function useGameState() {
     acceptContract,
     completeContract: (...args: Tail<Parameters<typeof completeContract>>) => completeContract(0, ...args),
     blackMarketBuy: (...args: Tail<Parameters<typeof blackMarketBuy>>) => blackMarketBuy(0, ...args),
+    // 星工出口（阶段4B 稳定 action；阶段5B2 已接 TradePanel → StarExportPanel）
+    sellStarProduct,
+    // 星工制造产线（阶段5A：稳定 action，StarTechPanel 用）
+    starSetRecipe,
+    starStartBatch,
+    starStopLine,
+    starStopAll,
 
     // 考古（星图遗迹）
     startExcavation,
@@ -619,7 +622,6 @@ export function useGameState() {
     recallMining,
     abandonMining,
     startMiningRescue,
-    sellPlanetGoods,
 
     // 存档
     autoSave,

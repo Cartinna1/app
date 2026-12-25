@@ -23,8 +23,7 @@ import {
 import { GALAXY_NODE_MAP } from '@/data/galaxy/nodes';
 import { isNodeDiscovered } from '@/lib/galaxy/knowledge';
 import { getGalaxyTurns } from '@/lib/galaxy/graph';
-import { getBlockedNodeIds, getCurrentFactionId } from '@/lib/galaxy/access';
-import { getPlanetGoodSellUnitPrice, getPlanetGoodSellRevenue } from '@/lib/turn/tradePrice';
+import { getBlockedNodeIds } from '@/lib/galaxy/access';
 import { MINING_RAID_ENEMY_NAME, MINING_RESCUE_COOLDOWN, MINING_COLONY_BONUS, canUseFleetForMining, isSiteCapped, canRecallGarrison, canAbandonSite } from '@/lib/mining/miningTurn';
 import { hasOutpostOf, starOutputBonusOf } from '@/lib/colony/starBuildings';
 
@@ -363,44 +362,4 @@ export function miningOverview(state: GameState): MiningOverviewView {
     hasColony,
     fleets: fleetOptions,
   };
-}
-
-/** 贸易面板「星产」分组的一行（卖出数量上限 = 仓库，**同源**） */
-export interface PlanetGoodTradeRow {
-  goodId: PlanetGoodId;
-  name: string;
-  /** 星产图标（`getPlanetGoodIcon` 唯一出口；缺图由 UI 回落到色块+首字占位） */
-  iconSrc: string;
-  unitPrice: number;
-  amount: number;
-  sellable: number;
-  totalGold: number;
-}
-
-/** 星产卖出模型（数量与上限都读 `mining.goods`，见 AGENTS §12.8 H6）
- *  单价 = `tradePrice.getPlanetGoodSellUnitPrice`（受声望与距离折价、**不受特产 buff 影响**，L4）。
- *  ⚠ 显示与结算同源：`SELL_PLANET_GOODS` 也调同一对函数（`getPlanetGoodSellUnitPrice` + `getPlanetGoodSellRevenue`）。 */
-export function planetGoodTradeRows(state: GameState): PlanetGoodTradeRow[] {
-  const ship = state.ships[0];
-  const factionId = ship ? getCurrentFactionId(ship) : null;
-  const reputation = factionId && state.factionReputation ? (state.factionReputation[factionId] ?? 0) : 0;
-  const sellMultiplier = factionId && state.factionSellMultipliers ? (state.factionSellMultipliers[factionId] ?? 1) : 1;
-  const rows: PlanetGoodTradeRow[] = [];
-  for (const id of ALL_PLANET_GOOD_IDS) {
-    const def = getPlanetGood(id);
-    if (!def) continue;
-    const amount = planetGoodAmount(state, id);
-    if (amount <= 0) continue;
-    const unitPrice = getPlanetGoodSellUnitPrice(def.basePrice, reputation, sellMultiplier);
-    rows.push({
-      goodId: id,
-      name: def.name,
-      iconSrc: getPlanetGoodIcon(id),
-      unitPrice,
-      amount,
-      sellable: amount,
-      totalGold: getPlanetGoodSellRevenue(unitPrice, amount),
-    });
-  }
-  return rows;
 }

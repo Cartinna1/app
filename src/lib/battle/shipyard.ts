@@ -37,11 +37,14 @@
 import type { GameState, Mothership } from '@/types/game';
 import type { Colony } from '@/types/colony';
 import type { BattleRarity, ShipCardDef, ShipCardId } from '@/types/battle';
+import type { StarItemCost } from '@/types/starTech';
 import { BATTLE_CARD_IDS } from '@/data/battle/cards';
 import { ALL_CARDS, compareCardOrder } from './cardIndex';
 import { getBuildingDef, BUILDING_SAND_REFINERY, BUILDING_SALT_REFINERY } from '@/data/colony/buildings';
 import { isStarBuildingActive, STAR_BUILDING_COST_PCT } from '@/lib/colony/starBuildings';
 import { getTechById } from '@/data/colony/techs';
+import { STAR_SHIP_COSTS } from '@/data/starTech/shipCosts';
+import { firstMissingStarItems, formatStarItemCost } from '@/lib/starTech/inventory';
 import { RESOURCE_LABELS } from '@/data/colony/expeditions';
 import { firstMissing, flattenCost, refundFromPaid } from '@/lib/turn/resourceCost';
 import { getThumbPath } from '@/lib/assetThumb';
@@ -152,7 +155,7 @@ export interface BuildQueueItem {
   /** 还剩几个游戏回合完工（active 才有意义；排队中保持初始值） */
   turnsLeft: number;
   /** 下单时实付的造价（取消排队时按它返还） */
-  cost: { gold: number; alloy: number; materials: Record<string, number> };
+  cost: { gold: number; alloy: number; materials: Record<string, number>; starItems?: StarItemCost };
   /** **这一项是给哪支舰队补的**（舰队 id；缺省 = 普通订单）。
    *  来源 = `REPLENISH_FLEET`（舰队战损补充，存档 v11）。完工时由
    *  `lib/battle/replenish.deliverCompletedBuild` 决定"立即入队 / 矿点运输 / 待命"，
@@ -270,7 +273,7 @@ export interface ShipyardCardRow {
   /** 需要的科技（不需要时 null） */
   techName: string | null;
   /** 造价（唯一真值 buildCost） */
-  price: { gold: number; alloy: number; materials: Record<string, number> };
+  price: { gold: number; alloy: number; materials: Record<string, number>; starItems: StarItemCost };
   /** 单艘建造回合数（唯一真值 buildTurns） */
   turns: number;
   /** 现在能不能造 */
@@ -340,21 +343,24 @@ export function buildCost(
   cardId: ShipCardId,
   /** 殖民地（星产建筑「盐化精炼厂」B39 生效时造船成本 −10%）。缺省 = 不减免（纯逻辑测试可不传） */
   colony?: Colony,
-): { gold: number; alloy: number; materials: Record<string, number> } {
+): { gold: number; alloy: number; materials: Record<string, number>; starItems: StarItemCost } {
   const card = defOf(cardId);
-  if (!card) return { gold: 0, alloy: 0, materials: {} };
+  // 星工实物：固定整件（9 紫各一阶×1、4 橙指定二阶×1），**不乘任何折扣**；其余可建舰无此项
+  const starItems: StarItemCost = { ...(STAR_SHIP_COSTS[cardId] ?? {}) };
+  if (!card) return { gold: 0, alloy: 0, materials: {}, starItems };
   const base = RARITY_BASELINE[card.rarity];
-  if (!base) return { gold: 0, alloy: 0, materials: {} };
+  if (!base) return { gold: 0, alloy: 0, materials: {}, starItems };
   const starMult = isStarBuildingActive(colony, BUILDING_SALT_REFINERY) ? 1 - STAR_BUILDING_COST_PCT : 1;
   const k = cardCoefficient(card) * starMult;
   const materials: Record<string, number> = {};
   for (const [matId, amount] of Object.entries(base.materials)) {
     materials[matId] = Math.ceil(amount * k);
   }
-  const cost: { gold: number; alloy: number; materials: Record<string, number> } = {
+  const cost: { gold: number; alloy: number; materials: Record<string, number>; starItems: StarItemCost } = {
     gold: Math.ceil(base.gold * k),
     alloy: Math.ceil(base.alloy * k),
     materials,
+    starItems,
   };
   cost.materials = materials;
   return cost;
@@ -599,9 +605,13 @@ export function canBuild(state: GameState, cardId: ShipCardId): { ok: boolean; r
   const ship = leadShip(state);
   const colony = ship?.colony;
   if (!ship || !colony) return { ok: false, reason: '还没有殖民地 —— 先在星图的星球上建立殖民地，再建造船坞' };
-  const cost = flattenCost(buildCost(cardId, colony));
+  const price = buildCost(cardId, colony);
+  const cost = flattenCost(price);
   const missing = firstMissing(ship, colony, cost);
   if (missing) return { ok: false, reason: missing };
+  // 星工实物门（先原先资源、再星工）：缺件时说明物品名/现有/需要（firstMissingStarItems 的唯一文案）
+  const missingStar = firstMissingStarItems(state.starIndustry, price.starItems);
+  if (missingStar) return { ok: false, reason: missingStar };
   return { ok: true };
 }
 
@@ -632,7 +642,12 @@ export function enqueueBuild(
   replenishFor?: string,
 ): { queue: BuildQueueItem[]; started: boolean } {
   const cost = buildCost(cardId, state.ships[0]?.colony);
-  const full = { gold: cost.gold || 0, alloy: cost.alloy || 0, materials: { ...(cost.materials || {}) } };
+  const full = {
+    gold: cost.gold || 0,
+    alloy: cost.alloy || 0,
+    materials: { ...(cost.materials || {}) },
+    starItems: { ...cost.starItems },
+  };
   const started = enqueueStartsNow(state, queue);
   const item: BuildQueueItem = {
     cardId,
@@ -661,8 +676,9 @@ export function canCancelBuild(queue: BuildQueueItem[], index: number): { ok: bo
  *  ⚠ 比例与取整口径的唯一真值 = `lib/turn/resourceCost.refundFromPaid`（金币 ×0.4、合金与原料 ×0.7），
  *    与殖民地"取消建造 / 拆除建筑"（`lib/colony/costs.getBuildingRefundProfile`）共用同一份——
  *    历史上这里另写过一对 `BUILD_REFUND_*_RATIO` 常量，改一处就会分叉。 */
-export function buildRefund(item: BuildQueueItem): { gold: number; alloy: number; materials: Record<string, number> } {
-  return refundFromPaid(item.cost);
+export function buildRefund(item: BuildQueueItem): { gold: number; alloy: number; materials: Record<string, number>; starItems: StarItemCost } {
+  // 金币/合金/原料仍按 refundFromPaid 的比例；星工实物**全额**（按实付，缺省 {} = 旧队列不退）
+  return { ...refundFromPaid(item.cost), starItems: { ...(item.cost.starItems ?? {}) } };
 }
 
 // ---------------- 队列推进 ----------------
@@ -945,13 +961,15 @@ export function shipyardView(state: GameState): ShipyardView {
 }
 
 /** 造价的中文一行（面板与日志共用）：`金币 2000 + 合金 20 + 硅片 5` */
-export function formatBuildCost(cost: { gold?: number; alloy?: number; materials?: Record<string, number> }): string {
+export function formatBuildCost(cost: { gold?: number; alloy?: number; materials?: Record<string, number>; starItems?: StarItemCost }): string {
   const parts: string[] = [];
   if (cost.gold) parts.push(`${RESOURCE_LABELS.gold} ${cost.gold}`);
   if (cost.alloy) parts.push(`${RESOURCE_LABELS.alloy} ${cost.alloy}`);
   for (const [matId, amount] of Object.entries(cost.materials || {})) {
     parts.push(`${RESOURCE_LABELS[matId] || matId} ${amount}`);
   }
+  const starText = formatStarItemCost(cost.starItems);
+  if (starText) parts.push(starText);
   return parts.join(' + ');
 }
 

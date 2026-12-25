@@ -19,6 +19,9 @@ import type { Mothership } from '@/types/game';
 import { BATTLE_CARDS } from '@/data/battle/cards';
 import { planBattleTurn } from './battleTurnPlan';
 import { ensureBountyBatch, expireBounties } from '@/lib/turn/bounties';
+import { processStarIndustryTurn } from '@/lib/starTech/turn';
+import { getStarStartGate } from '@/lib/starTech/powerGate';
+import { addStarItems } from '@/lib/starTech/inventory';
 
 /** 造舰完工日志用的卡名（数据里找不到就退回 id，不抛） */
 function shipBuildName(cardId: string): string {
@@ -160,42 +163,65 @@ export function useTurn(
         const prods = prev.products;
 
         // 每艘母舰的回合推进（装置/食物/破产饥荒/生产/跃迁/投资/贷款）
-        // 星产库存随总资产一起计入（§12.7 S1）：股息 / 誊录仪读的是同一个总资产口径
-        const ships = prev.ships.map((ship) => processShipTurn(ship, prev.turn, stocks, mats, prods, prev.mining.goods));
+        // 星产库存随总资产一起计入（§12.7 S1）；星工仓库按 basePrice 也计入（Q2）：
+        // 股息 / 誊录仪读的是同一个总资产口径（lib/game/assets.getShipTotalAssets）。
+        const ships = prev.ships.map((ship) => processShipTurn(
+          ship, prev.turn, stocks, mats, prods, prev.mining.goods, prev.starIndustry,
+        ));
 
         // 殖民地回合处理（先克隆 colony，避免共享引用原地 mutate 击穿 memo 面板的重渲染）
+        // 星工在制耗电经 prev.starIndustry 透传给本回合电力结算；只有 ships[0] 的殖民地是全局唯一，
+        // 因此真实 blackout 只取 index 0 的 processColonyTurn 返回值（其它舰没有殖民地时恒为 false）。
         const archaeologyLogs: string[] = [];
-        ships.forEach((s) => {
+        let colonyBlackout = false;
+        ships.forEach((s, index) => {
           if (s.colony) s.colony = { ...s.colony };
-          processColonyTurn(s, prev.turn + 1);
+          const colonyResult = processColonyTurn(s, prev.turn + 1, prev.starIndustry);
+          if (index === 0) colonyBlackout = colonyResult.blackout;
           // 考古推进（阶段倒计时、成功率判定、阶段完成/危险结算）
           archaeologyLogs.push(...processArchaeologyTurn(s));
           if (s.food >= 0 && s.famineTimer > 0 && !s.isRebellion) s.famineTimer = 0;
+        });
+
+        const afterColony: GameState = { ...prev, ships };
+
+        // ==================== 星工制造推进（阶段 3 接入）====================
+        // 顺序锁死 docs §4.3：先殖民地结算（上面已用 prev.starIndustry 计入在制耗电并拿到 blackout）
+        // → 再星工推进（已有 batch 推进/冻结/完工，完工后连续等待的线再尝试自动开下一批）
+        // → 再船坞 / 船厂队列 / 市场 / 被动收入等。
+        // afterStar 可能更新 starIndustry，并因自动开批扣 ship.materials / mining.goods；
+        // 后续状态读取与最终 return 都必须以 afterStar 为基础，不能回到旧的 ships / prev.mining。
+        const afterStar = processStarIndustryTurn(afterColony, {
+          blackout: colonyBlackout,
+          canAutoStart: (starState, uid, recipeId) => getStarStartGate(starState, uid, recipeId, 'continuous').ok,
         });
 
         // ==================== 造船队列推进（V1.5 §8.3；插在殖民地推进之后、市场结算之前）====================
         // 位置为什么在这里：船坞本身是殖民地建筑（processColonyTurn 在上面刚推进完它的建造进度），
         // 而 `dockLevel` 只认**已建成**的船坞 —— 放在它后面才能吃到"本回合刚建成船坞"这一个状态。
         // 用结算后的 ships（不是 prev）算等级，保证与面板显示同源。
-        const afterColony: GameState = { ...prev, ships };
         // 入驻判定走唯一真值 dockStaffed（= dockStaffGate().ok）；无船坞时直接 false（没人可入驻）
-        const dockLv = dockLevel(afterColony);
+        const dockLv = dockLevel(afterStar);
         const shipyardResult = advanceQueue(
-          afterColony.buildQueue,
+          afterStar.buildQueue,
           dockLv,
-          dockLv === 0 ? false : dockStaffed(afterColony, dockLv),
+          dockLv === 0 ? false : dockStaffed(afterStar, dockLv),
           // 同时建造上限唯一真值（含棱砂精炼厂 B38 的 +1）；与面板 queueView 同源
-          maxConcurrentBuilds(afterColony),
+          maxConcurrentBuilds(afterStar),
         );
         // ② 拆坞作废：按**现有取消返还**（buildRefund → refundFromPaid）退料 + 金币流水 + 事件记录
-        let shipsAfterYard = ships;
+        let shipsAfterYard = afterStar.ships;
+        // 星工实物退料（全额）：拆坞自动取消时随金币/合金/原料一起写回；最终 return 必须用这个更新后的值
+        let starIndustryAfterYard = afterStar.starIndustry;
         // 拆坞作废的补单项要把卡退回该队 `lostShips`（否则战损凭空消失）
-        let fleetsAfterYard = afterColony.fleets;
+        let fleetsAfterYard = afterStar.fleets;
         const buildCancelLogs: { id: string; turn: number; event: string; detail: string }[] = [];
         if (shipyardResult.cancelled.length > 0) {
-          const head: Mothership = { ...ships[0], materials: { ...(ships[0].materials || {}) } };
+          const head: Mothership = { ...afterStar.ships[0], materials: { ...(afterStar.ships[0].materials || {}) } };
           for (const item of shipyardResult.cancelled) {
             const refund = buildRefund(item);
+            // 星工实物**全额**退回实付原数（旧队列无 starItems → addStarItems 原样返回同一对象）
+            starIndustryAfterYard = addStarItems(starIndustryAfterYard, refund.starItems);
             for (const [matId, amount] of Object.entries(refund.materials)) {
               head.materials[matId] = (head.materials[matId] || 0) + amount;
             }
@@ -211,20 +237,20 @@ export function useTurn(
               detail: `战舰「${shipBuildName(item.cardId)}」建造取消：船坞已拆除（已按实付成本退料）`,
             });
           }
-          shipsAfterYard = [head, ...ships.slice(1)];
+          shipsAfterYard = [head, ...afterStar.ships.slice(1)];
         }
         // 完工投递（**唯一分流点**）：
         //   · 普通订单 → 进 `cardLibrary`（卡库才是"玩家拥有什么"的唯一真值）；
         //   · 补单（`replenishFor`）→ 走 lib/battle/replenish.deliverCompletedBuild：
         //     舰队空闲 = 立即入队；驻守矿点 = travel 运输；跃迁中 = hold 待命；舰队没了/满编 = 退卡库。
-        let cardLibraryAfter = afterColony.cardLibrary;
-        let reinforcementsAfter = afterColony.reinforcements;
+        let cardLibraryAfter = afterStar.cardLibrary;
+        let reinforcementsAfter = afterStar.reinforcements;
         const deliveryLogs: { event: string; detail: string }[] = [];
         const normalCompleted = shipyardResult.completed.filter((item) => !item.replenishFor);
         for (const item of shipyardResult.completed) {
           if (!item.replenishFor) continue;       // 普通订单在下面的 cardLibrary 汇总里落库
           const res = deliverCompletedBuild(
-            { ...afterColony, fleets: fleetsAfterYard, cardLibrary: cardLibraryAfter, reinforcements: reinforcementsAfter },
+            { ...afterStar, fleets: fleetsAfterYard, cardLibrary: cardLibraryAfter, reinforcements: reinforcementsAfter },
             item,
           );
           fleetsAfterYard = res.state.fleets;
@@ -238,19 +264,27 @@ export function useTurn(
 
         // 贸易政策 / 势力价格 / 市场库存需求 / buff 清理 / 星尘集市
         const currentFid = getCurrentFactionId(shipsAfterYard[0]) || FACTIONS[0].id;
-        const market = computeFactionTurn(prev, currentFid);
+        const market = computeFactionTurn(afterStar, currentFid);
 
         // 游戏结束检测
         const gameOverReason = getGameOverReason(shipsAfterYard[0]);
         if (gameOverReason) {
-          return { ...prev, ships: shipsAfterYard, phase: 'ended' as const, eventLog: [{ id: createUid('gameover'), turn: prev.turn, event: '游戏结束', detail: gameOverReason }, ...prev.eventLog].slice(0, EVENT_LOG_LIMIT) };
+          return {
+            ...prev,
+            ships: shipsAfterYard,
+            // 星工推进可能已经扣料 / 入库 / 改产线；即使本回合游戏结束也要保留这三处写回。
+            starIndustry: starIndustryAfterYard,
+            mining: afterStar.mining,
+            phase: 'ended' as const,
+            eventLog: [{ id: createUid('gameover'), turn: prev.turn, event: '游戏结束', detail: gameOverReason }, ...prev.eventLog].slice(0, EVENT_LOG_LIMIT),
+          };
         }
 
         // 合同生成
-        const factionContracts = generateContracts(prev);
+        const factionContracts = generateContracts(afterStar);
 
         // 被动收入结算（在"拆坞退料"之后结算，与最终写回的 ships 同源）
-        applyPassiveIncome(prev, shipsAfterYard);
+        applyPassiveIncome(afterStar, shipsAfterYard);
 
         // 悬赏板（每回合两件事，都是纯函数）：
         //   ① ensureBountyBatch —— 到刷新点就把这一批**落库**（batchTurn / offered），否则原样返回；
@@ -258,14 +292,19 @@ export function useTurn(
         // 用**下一回合**算（批次以 turn 为周期与种子）；两者无变化时返回同一引用，不产生多余对象。
         const nextTurnNo = prev.turn + 1;
         const bountiesNext = expireBounties({
-          ...prev,
+          ...afterStar,
           turn: nextTurnNo,
-          bounties: ensureBountyBatch({ ...prev, turn: nextTurnNo }),
+          bounties: ensureBountyBatch({ ...afterStar, turn: nextTurnNo }),
         }).bounties;
 
         return {
           ...prev,
           ships: shipsAfterYard,
+          // 星工推进的三处写回：ships 用 afterStar 派生的最终 shipsAfterYard；
+          // starIndustry / mining 显式写在 ...prev 之后，防止自动开批扣掉的原料/星产被旧值盖回。
+          // starIndustryAfterYard 还包含「拆坞自动取消」退回的星工实物（全额）。
+          starIndustry: starIndustryAfterYard,
+          mining: afterStar.mining,
           turn: nextTurnNo,
           bounties: bountiesNext,
           factionRepLog: {},

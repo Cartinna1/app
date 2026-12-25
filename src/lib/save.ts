@@ -6,6 +6,7 @@ import type { GameState, SaveData, Mothership } from '@/types/game';
 import type { BattleFleet } from '@/types/battle';
 import { FACTIONS, POLICY_EFFECTS, refreshFactionPrices } from '@/data/factions';
 import { normalizeMining } from '@/lib/mining/miningTurn';
+import { normalizeStarIndustryState } from '@/lib/starTech/state';
 import { createGalaxyState } from '@/data/galaxy/nodes';
 import { BLACK_MARKET_DEFAULT } from '@/data/exchangeRates';
 
@@ -62,8 +63,12 @@ export const BGM_MUTED_KEY = 'bgm_muted';
  *      → **无需结构迁移**：老档缺这三项一律由 `stateFromSave` 补默认值；
  *        `migrateSave` 里只做一次**幂等自愈**（给手搓/半旧对象补同形默认值），
  *        真正的兜底点仍然只有 `stateFromSave` 一处（AGENTS 第四节）。
- *      ⚠ 存档版本号升到 **11**。 */
-export const SAVE_VERSION = 11;
+ *      ⚠ 存档版本号升到 **11**。
+ *  12：星工制造（`starIndustry`：特材/制品库存、24 个制品行情、产线与图鉴）。
+ *      · 只新增一个顶层字段、不改既有字段的结构与语义 → 无需结构迁移；
+ *      · 旧档缺该字段由 stateFromSave 兜底成 `normalizeStarIndustryState(undefined)`（全新初始态）；
+ *      · `migrateSave` 末尾同样做一次幂等 normalize，防止绕过 stateFromSave 的直接调用缺字段。 */
+export const SAVE_VERSION = 12;
 // ⚠ 星产建筑（M2，B35~B44）**不升版本**：`BuildingInstance.starved` 是可选字段（老档没有 = 未停摆），
 //   而 `colony.buildings` 本来就整体入档；`ResearchTech.costGoods` / `BuildingDef.costGoods` 是纯数据字段。
 //   与 `Stock.delisted / restructures` 同规矩：旧档缺字段即"从未停摆过"，stateFromSave 不需要迁移分支。
@@ -128,6 +133,8 @@ export function buildSaveData(prev: GameState): SaveData {
     lairClearedTurn: prev.lairClearedTurn,
     // 星产与开采（v10）：整体带出（库存 + 矿点状态，字段增减只改 types 与兜底）
     mining: prev.mining,
+    // 星工制造（v12）：整体带出（特材/制品/行情/产线/图谱）
+    starIndustry: prev.starIndustry,
   };
 }
 
@@ -237,6 +244,10 @@ export function stateFromSave(d: Record<string, any>): GameState {
     //   （normalizeMining 每次新建，避免"读档后的空态"与"新开局的空态"同引用）。
     // 殖民地所在星球：**唯一真值 = ship.galaxy.colonizedNodeId**（AGENTS §九「位置真值」），不要用第二个来源
     mining: normalizeMining(d.mining, d.ships?.[0]?.galaxy?.colonizedNodeId ?? null),
+    // ===== 星工制造（v12 新增）=====
+    // 字段级兜底唯一一处：缺字段/非法整块 → 全新初始态（库存与产线空、24 个行情=basePrice、图谱空）。
+    // normalizeStarIndustryState 内部调用初始工厂，每次返回全新嵌套对象，不与新开局共享引用。
+    starIndustry: normalizeStarIndustryState(d.starIndustry),
     // **运行期字段**（不进存档）：与 `battle: null` 同一条规则 —— 读档一律没有"正在打的悬赏战"。
     // 按 AGENTS 第四节，不进档的字段也必须在 stateFromSave 里给初值，否则读档后是 undefined，
     // 各处 `state.bountyBattleId` 的判空会与 `null` 语义混淆。
@@ -333,5 +344,7 @@ export function migrateSave(loaded: GameState): GameState {
   // 的脚本/手搓状态），不改任何既有字段的语义。
   loaded.reinforcements = loaded.reinforcements || [];
   loaded.fleets = (loaded.fleets || []).map((f) => ({ ...f, lostShips: f.lostShips || [] }));
+  // v12：星工制造。幂等归一化（正常读档已在 stateFromSave 做过；这里兼顾直接调用 migrateSave 的脚本/手搓状态）。
+  loaded.starIndustry = normalizeStarIndustryState(loaded.starIndustry);
   return loaded;
 }

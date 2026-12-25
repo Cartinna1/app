@@ -6,11 +6,15 @@
 // ⚠ 「供需」因子当前恒为 0（死代码），原因与修复前提见 calculateDemandEffect 上方注释。
 // ⚠ 事件系统不参与市场价格：历史上的"情报"（事件发放 → 下回合定向偏移）已彻底移除，
 //   新增的市场影响一律走独立的态势/消息面机制（见本文件股票因子的接入点），勿再从事件回接。
+// ⚠ 星工制品行情（starIndustry.productPrices）同样每回合独立波动、**不受股票休市影响**；
+//   它的随机抽取统一排在原料 / 产品 / 股票（含退市骰）的全部既有随机调用之后（见文件末尾），
+//   只在末尾追加，不改变旧系统在同一随机序列下的结果。
 
 import type { GameState, Mothership, Product, RawMaterial, Stock } from '@/types/game';
 import { MAT_MAX_UP, PRODUCT_PRICE_LIMITS, EVENT_LOG_LIMIT, createStockRefill } from '@/data/gameData';
 import { getStockRefill } from '@/data/stockRefills';
 import { pushGoldLog } from './goldLog';
+import { fluctuateStarProductPrices } from '@/lib/starTech/sell';
 
 // ===== 股票：地板与退市（2026-10 用户口径：不要保管费；退市给 10% 残值，且必须有预警出口） =====
 /** 价格地板 = 基准价的 2%（原 20%）。⚠ 必须再钳 ≥1：公式里有 (price−ref)/ref 与 cost=price×1.03，价格归零会除以 0 */
@@ -169,9 +173,14 @@ export function computePriceFluctuation(prev: GameState, fromTurn: number): Game
   const products = fluctuateProducts(prev.products);
 
   // 休市：股票整块冻结 —— 价格、走势、退市骰、清算、重整/补位、事件记录全部不动，
-  // 只带回原料与产品的新价格（船的持仓、金币流水也保持不变）。
+  // 只带回原料与产品的新价格（船的持仓、金币流水也保持不变）；星工行情照常滚动（不是股票）。
   if (isStockMarketClosed(fromTurn)) {
-    return { ...prev, materials, products };
+    return {
+      ...prev,
+      materials,
+      products,
+      starIndustry: fluctuateStarProductPrices(prev.starIndustry),
+    };
   }
 
   // 1. 先计算板块风气（每回合一次性生成，同板块共享）
@@ -282,5 +291,9 @@ export function computePriceFluctuation(prev: GameState, fromTurn: number): Game
   // 3/4 原料与产品已在函数开头结算（fluctuateMaterials / fluctuateProducts）——
   //     它们每回合都波动，休市只冻结股票，别把它们塞进上面的早退分支。
 
-  return { ...prev, stocks, materials, products, ships, eventLog };
+  // 5. 星工制品行情：放在全部既有随机调用（原料 → 产品 → 板块 → 股票 / 退市骰 / 重整补位）之后，
+  //    只在末尾追加 24×2 次抽取，不改变旧系统在同一随机序列下的结果。
+  const starIndustry = fluctuateStarProductPrices(prev.starIndustry);
+
+  return { ...prev, stocks, materials, products, ships, eventLog, starIndustry };
 }

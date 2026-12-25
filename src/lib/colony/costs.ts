@@ -4,6 +4,7 @@
 // 导致"显示 15000 实扣 7500""金币足够却被判不足"这类 UI/hook 分叉——不要再就地重算。
 
 import type { BuildingDef, Colony } from '@/types/colony';
+import type { StarItemCost } from '@/types/starTech';
 import { getBuildingDef, BUILDING_SALT_REFINERY, BUILDING_NURSERY } from '@/data/colony/buildings';
 import { getLeaderDef } from '@/data/colony/leaders';
 import { ALL_PLANETS } from '@/data/colony/planets';
@@ -72,6 +73,8 @@ export function getBuildingCostProfile(def: BuildingDef, colony: Colony): {
   gold: number;
   alloy: number;
   materials: Record<string, number>;
+  /** 星工实物（固定整件，**不乘 costMult**）/ 拷贝自 def.costStarItems */
+  starItems: StarItemCost;
   turns: number;
   costMult: number;
 } {
@@ -84,6 +87,7 @@ export function getBuildingCostProfile(def: BuildingDef, colony: Colony): {
     gold: Math.ceil(def.costGold * costMult),
     alloy: def.costAlloy ? Math.ceil(def.costAlloy * costMult) : 0,
     materials,
+    starItems: { ...(def.costStarItems ?? {}) },
     turns: getBuildingTurns(def, colony),
     costMult,
   };
@@ -106,7 +110,9 @@ export function getRecruitCostPerPop(colony: Colony): number {
 export function getBuildingRefundProfile(
   def: BuildingDef,
   colony: Colony
-): { gold: number; alloy: number; materials: Record<string, number> } {
+): { gold: number; alloy: number; materials: Record<string, number>; starItems: StarItemCost } {
   // 比例与取整口径的唯一真值 = lib/turn/resourceCost.refundFromPaid（船坞取消造舰也用它）
-  return refundFromPaid(getBuildingCostProfile(def, colony));
+  const profile = getBuildingCostProfile(def, colony);
+  // 金币/合金/原料仍按旧比例；星工实物**全额**退实付原数（与造价同一份 profile，不参与 0.4/0.7）
+  return { ...refundFromPaid(profile), starItems: { ...profile.starItems } };
 }

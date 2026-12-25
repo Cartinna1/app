@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 /* ============================================================================
    P8 验收：船坞与造舰（V1.5 §8 / §9）
    用法：node --import ./scripts/register-ts.mjs scripts/check-battle-shipyard.cjs
@@ -50,8 +50,13 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
       assigned += assignedPop;
       buildings.push({ defId, uid: 'u' + i, assignedPop, buildProgress: 9, active: true });
     }
+    const base = createInitialGameState();
+    // 阶段 4A：紫/橙可建舰需要星工制品（固定 1 件）。本夹具原本只给旧资源；
+    // 给足全部 24 种 SP，才能继续让「船坞等级 / 科技 / 入驻」等原门槛断言不被新的星工门挡住。
+    const starProducts = {};
+    for (let i = 1; i <= 24; i++) starProducts['SP' + String(i).padStart(2, '0')] = 9999;
     return {
-      ...createInitialGameState(),
+      ...base,
       phase: 'playing',
       turn: 5,
       ships: [{
@@ -76,6 +81,7 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
           techState: { researched: (o.techs || []), currentResearch: null, currentProgress: 0, researchPoints: 0, researchSeed: 1, repeatableLevels: {} },
         },
       }],
+      starIndustry: { ...base.starIndustry, products: starProducts },
     };
   };
   const noRes = (st) => {
@@ -91,11 +97,11 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check(eq(SY.cardCoefficient({ id: 'x', name: 'x', cost: 1, atk: 1, shield: 1, structure: 0, series: '通用', rarity: '白', text: '' }), 0.8), '1 费卡系数 = 0.80');
   check(eq(SY.cardCoefficient({ id: 'x', name: 'x', cost: 6, atk: 1, shield: 1, structure: 0, series: '通用', rarity: '橙', text: '' }), 1.3), '6 费卡系数 = 1.30');
   // 白卡 1 费（h1 圣火巡逻艇）：基准 2000/20/5硅片 × 0.8 = 1600/16/4
-  check(eq(SY.buildCost('h1'), { gold: 1600, alloy: 16, materials: { silicon: 4 } }), '白卡 1 费造价 = 1600 金币 + 16 合金 + 4 硅片', JSON.stringify(SY.buildCost('h1')));
+  check(eq(SY.buildCost('h1'), { gold: 1600, alloy: 16, materials: { silicon: 4 }, starItems: {} }), '白卡 1 费造价 = 1600 金币 + 16 合金 + 4 硅片（无星工制品）', JSON.stringify(SY.buildCost('h1')));
   // 蓝卡 3 费（h3 审判巡洋舰）：基准 6000/100/20硅片 × 1.0
-  check(eq(SY.buildCost('h3'), { gold: 6000, alloy: 100, materials: { silicon: 20 } }), '蓝卡 3 费造价 = 6000 金币 + 100 合金 + 20 硅片（= §8.3 基准）', JSON.stringify(SY.buildCost('h3')));
+  check(eq(SY.buildCost('h3'), { gold: 6000, alloy: 100, materials: { silicon: 20 }, starItems: {} }), '蓝卡 3 费造价 = 6000 金币 + 100 合金 + 20 硅片（= §8.3 基准；无星工制品）', JSON.stringify(SY.buildCost('h3')));
   // 橙卡 6 费（h7 圣光方舟）：基准 50000/800/10暗物质+10量子簇 × 1.3
-  check(eq(SY.buildCost('h7'), { gold: 65000, alloy: 1040, materials: { dark_matter: 13, quantum: 13 } }), '橙卡 6 费造价 = 65000/1040/13+13', JSON.stringify(SY.buildCost('h7')));
+  check(eq(SY.buildCost('h7'), { gold: 65000, alloy: 1040, materials: { dark_matter: 13, quantum: 13 }, starItems: { SP16: 1 } }), '橙卡 6 费造价 = 65000/1040/13+13 + 星工 SP16×1', JSON.stringify(SY.buildCost('h7')));
 
   // ---------- ② 建造回合数 ----------
   console.log('\n[2] 单艘建造回合数（§8.3 基础生产回合）');
@@ -439,7 +445,6 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   console.error('验收脚本自身出错：', e && e.stack ? e.stack.split('\n').slice(0, 12).join('\n') : e);
   process.exitCode = 2;
 });
-
 
 
 

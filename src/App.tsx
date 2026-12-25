@@ -118,7 +118,11 @@ function App() {
   recallMining,
   abandonMining,
   startMiningRescue,
-  sellPlanetGoods,
+  sellStarProduct,
+  starSetRecipe,
+  starStartBatch,
+  starStopLine,
+  starStopAll,
     // 机库（V1.5 §10.1）：卡库 / 舰队 / 编成
     deleteBattleFleet,
     renameBattleFleet,
@@ -249,7 +253,11 @@ function App() {
           onRecallMining={recallMining}
           onAbandonMining={abandonMining}
           onStartMiningRescue={startMiningRescue}
-          onSellPlanetGoods={sellPlanetGoods}
+          onSellStarProduct={sellStarProduct}
+          onStarSetRecipe={starSetRecipe}
+          onStarStartBatch={starStartBatch}
+          onStarStopLine={starStopLine}
+          onStarStopAll={starStopAll}
           onDeleteBattleFleet={deleteBattleFleet}
           onReplenishFleet={replenishFleet}
           onRenameBattleFleet={renameBattleFleet}

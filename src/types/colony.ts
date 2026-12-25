@@ -1,4 +1,5 @@
 import type { PlanetGoodId } from './mining';
+import type { StarItemCost, StarTechPhase } from './starTech';
 
 // ==================== 星球类型 ====================
 
@@ -65,7 +66,8 @@ export type BuildingCategory =
   | 'material'   // 原料生产
   | 'functional' // 功能类
   | 'shipyard'   // 船坞（造舰建筑 B32/B33/B34，V1.5 §8.2）
-  | 'power';     // 电能生产
+  | 'power'      // 电能生产
+  | 'starTech';  // 星工制造（B45–B54，阶段 4A 已并入 FULL_BUILDINGS；静态耗电由 economy 跳过）
 
 export interface BuildingDef {
   id: string;                // B1, B3, B6 等
@@ -78,6 +80,8 @@ export interface BuildingDef {
   /** 建造时一次性消耗的**星产**（星产专属建筑 B35~B44；缺省 = 不消耗）。
    *  数量唯一真值 = `state.mining.goods`；校验/扣减走 `lib/mining/miningTurn.firstMissingGoods / payGoods`。 */
   costGoods?: PlanetGoodCost;
+  /** 建造时一次性消耗的**星工实物**（M/SP，固定整件、不吃折扣；取消/拆除全额返还，阶段 4A 已接入）。 */
+  costStarItems?: StarItemCost;
   buildTurns: number;
   maxCount?: number;         // 建造数量上限（undefined=无限制）
   minPop: number;            // 最少入驻人口（居住类=0）
@@ -140,6 +144,10 @@ export interface ResearchTech {
   leaderCapBonus?: number;
   /** 星产科技（T37~T46）的**额外**星产消耗；老科技不带此字段（缺省 = 不吃星产） */
   costGoods?: PlanetGoodCost;
+  /** 星工科技（T47~T65）的额外星工实物样件；老科技缺省 = 无。阶段 4A 起开始研究时一次性扣、不退还。 */
+  costStarItems?: StarItemCost;
+  /** 星工科技阶段标签（材料基座/集成总则/中心建设/尖端攻关）；老科技缺省 = 无 */
+  starPhase?: StarTechPhase;
 }
 
 export interface TechState {

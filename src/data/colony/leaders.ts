@@ -1,3 +1,6 @@
+import type { StarItemCost } from '@/types/starTech';
+import { STAR_LEADER_UPGRADE_BY_ID } from '@/data/starTech/leaderUpgrades';
+
 // 领袖 ID 常量（单一真值：逻辑层按领袖效果判断一律引用）
 export const LEADER_LOAD_BALANCE = 'L21';    // 索林·瓦特（电能消耗减免）
 export const LEADER_AFTERGLOW_PULSE = 'L22'; // 诺娃·永昼（电能产出加成/停电保护）
@@ -196,18 +199,17 @@ export const ALL_LEADERS: LeaderDef[] = [
 /** 殖民地领袖容量基数（科技 T23/T24 与领袖 leaderCapBonus 在此之上累加）——单一真值，
  *  colonyTurn 结算、colonySetup / useColonyBase 的初始值共用，勿再写裸 3。 */
 export const LEADER_CAP_BASE = 3;
-// 领袖升级费用（**资源成本对象**）：Lv1→2 = 50,000 金币，Lv2→3 = 100 合金 + 15 星尘。
-// UI 显示与 useColonyLeaders 扣费统一从这里取；校验/扣减走 lib/turn/resourceCost.ts 的 canAfford/firstMissing/payCost，
-// 历史上「UI 写 50/100 星尘、hook 写 20/45」的分叉已收敛至此，勿再就地硬编码。
-export const LEADER_UPGRADE_COST: Record<1 | 2, Record<string, number>> = {
-  1: { gold: 50000 },
-  2: { alloy: 100, stardust: 15 },
-};
-
-/** 取某级升到下一级所需资源（cost 对象）；level 已达 3（满级）时返回 null。 */
-export function getLeaderUpgradeCost(level: number): Record<string, number> | null {
-  if (level >= 3) return null;
-  return LEADER_UPGRADE_COST[level as 1 | 2] ?? null;
+// 领袖升级费用（阶段 4A 起，唯一真值 = data/starTech/leaderUpgrades 的 STAR_LEADER_UPGRADES）：
+//   · Lv1→2 = 该领袖专属一阶制品 ×1（tier1）；Lv2→3 = 专属二阶制品 ×1（tier2）；
+//   · **不再收金币 / 合金 / 星尘**（旧按等级的金币/合金/星尘费用表已删除，不留生效路径）；
+//   · UI 显示与扣费统一从这里取；校验/扣减走 lib/starTech/inventory 的 firstMissingStarItems / deductStarItems。
+// getLeaderUpgradeCost 按「领袖 id + 当前等级」查表（同一等级不同领袖的制品不同，不能只按等级查）。
+/** 取某领袖某等级升到下一级所需星工制品；level 仅 1/2，其他 / 未知领袖返回 null。 */
+export function getLeaderUpgradeCost(leaderId: string, level: number): StarItemCost | null {
+  if (level !== 1 && level !== 2) return null;
+  const def = STAR_LEADER_UPGRADE_BY_ID[leaderId];
+  if (!def) return null;
+  return level === 1 ? def.tier1 : def.tier2;
 }
 
 /** 招募领袖所需星尘（基础10，减去已招募领袖的 leaderCostReduction，下限1）——单一真值，UI 与 useColonyLeaders 共用 */

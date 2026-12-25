@@ -1,9 +1,9 @@
-﻿'use strict';
+'use strict';
 /* ============================================================================
    P3 验收：卡牌战斗状态 + 存档三处同步
    用法：node --import ./scripts/register-ts.mjs scripts/check-battle-state.cjs
    覆盖：
-     ① SAVE_VERSION=11 ② 新开局默认值 ③ **新开局与读档默认值必须一致**（AGENTS 反复踩的坑）
+     ① SAVE_VERSION=12 ② 新开局默认值 ③ **新开局与读档默认值必须一致**（AGENTS 反复踩的坑）
      ④ `battle` 不进存档 ⑤ 存档往返一致 ⑥ v2/v3/v5/v6/v7/v8 旧档能读入且拿到默认值
         （含 v4 造船队列、v6 老巢账本、v9 悬赏板与清剿计时器、**v7/v8 里残留的掠夺结算字段被忽略**）
      ⑦ 舰队不变量（**按份数**：编入份数≤卡库份数 / 每队 30 / 同型可拆分 / 出征队不能打防守标签 / 同时只能 1 个出征）
@@ -66,7 +66,7 @@ const eq = (a, b) => J(a) === J(b);
 
   // ---------- ① 版本 ----------
   console.log('\n[1] 存档版本与新开局默认值');
-  check(SAVE_VERSION === 11, 'SAVE_VERSION = 11（v10 = 星产 mining；v11 = 舰队战损补充 lostShips / reinforcements）', '实际 ' + SAVE_VERSION);
+  check(SAVE_VERSION === 12, 'SAVE_VERSION = 12（v11 = 舰队战损补充 lostShips / reinforcements；v12 = 星工制造 starIndustry）', '实际 ' + SAVE_VERSION);
 
   const init = createInitialGameState();
   check(Array.isArray(init.cardLibrary) && init.cardLibrary.length === 0, '新开局卡库为空（不赠送战舰）');
@@ -353,4 +353,3 @@ if (r2.battle && r2.battle.settlement) r2 = DISPATCH(r2, { type: 'END_BATTLE' })
   console.error('验收脚本自身出错：', e && e.stack ? e.stack.split('\n').slice(0, 10).join('\n') : e);
   process.exitCode = 2;
 });
-

@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import type { GameState, Mothership, EventLogEntry } from '@/types/game';
+import type { StarProductId } from '@/types/starTech';
 import { FACTIONS, getSellPrice, RELATION_MATRIX } from '@/data/factions';
 import { RECIPES, EVENT_LOG_LIMIT } from '@/data/gameData';
 import { getContractItemKind, SMUGGLING_SUCCESS_RATE } from '@/lib/turn/contracts';
@@ -25,6 +26,7 @@ import {
   EXPLORE_EVENT,
 } from '@/lib/galaxy/exploreReward';
 import { createUid } from '@/lib/id';
+import { applySellStarProduct } from '@/lib/starTech/sell';
 
 
 export function useTrade(
@@ -173,7 +175,7 @@ export function useTrade(
     }, [gameState, dispatch, hasUnresolvedEvent]);
 
   /** 贸易操作前置守卫：跃迁中不可操作，且必须停泊在势力星系
-   *  （唯一真值 = `lib/galaxy/access.tradeHereBlock`，reducer 的星产卖出也读同一份）。 */
+   *  （唯一真值 = `lib/galaxy/access.tradeHereBlock`，星工出口的 getStarProductSellGate 也读同一份）。 */
   const requireFactionHere = (ship: Mothership | undefined): string | null => tradeHereBlock(ship);
 
   // 购买特产（含声望折扣）
@@ -546,5 +548,28 @@ export function useTrade(
     return result;
   }, [dispatch]);
 
-  return { travelToNode, buySpecialty, sellSpecialty, exploreFaction, investFaction, gatherIntel, acceptContract, completeContract, blackMarketBuy };
+  /**
+   * 星工出口（阶段 4B 稳定 action；阶段 5B2 已接 TradePanel → StarExportPanel）。
+   * 校验与结算唯一真值 = lib/starTech/sell.ts：`getStarProductSellGate`（只认 tradeHereBlock；
+   * 不查声望 / sellDemands / 特产 buff）与 `applySellStarProduct`（纯函数，返回新 state）。
+   * 与其它 trade action 同一模式：在 FUNCTIONAL_UPDATE 的 updater 里对最新 prev 结算、把纯函数
+   * 的 result 写回闭包；失败原因/成功文案全部来自 sell.ts 的纯函数（不在 hook 重算价格）。
+   */
+  const sellStarProduct = useCallback(
+    (productId: StarProductId, quantity: number): { success: boolean; message: string } => {
+      let result: { success: boolean; message: string } = { success: false, message: '' };
+      dispatch({
+        type: 'FUNCTIONAL_UPDATE',
+        updater: (prev) => {
+          const applied = applySellStarProduct(prev, productId, quantity);
+          result = applied.result;
+          return applied.state;
+        },
+      });
+      return result;
+    },
+    [dispatch]
+  );
+
+  return { travelToNode, buySpecialty, sellSpecialty, exploreFaction, investFaction, gatherIntel, acceptContract, completeContract, blackMarketBuy, sellStarProduct };
 }

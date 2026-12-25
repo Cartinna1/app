@@ -1,9 +1,10 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import type { GameState, EventOption, ResourceChange, ChoiceEvent } from '@/types/game';
 import type { BattleAction, BattleFleet, PirateBossId, ShipCardId } from '@/types/battle';
-import type { PlanetGoodId } from '@/types/mining';
+import type { StarProductId, StarRecipeId } from '@/types/starTech';
+import type { StarTechActionFeedback } from '@/hooks/useStarTech';
 import { ALL_PLANET_GOOD_IDS } from '@/data/planetGoods';
-import { miningIncomeView, planetGoodTradeRows } from '@/lib/mining/miningView';
+import { miningIncomeView } from '@/lib/mining/miningView';
 import type { DodgeReason } from '@/hooks/useEvent';
 import {
   LayoutDashboard,
@@ -32,6 +33,7 @@ import {
   Warehouse,
   Volume2,
   VolumeX,
+  Atom,
 } from 'lucide-react';
 import StockMarket from './StockMarket';
 import MaterialMarket from './MaterialMarket';
@@ -53,6 +55,7 @@ import ModulePanel from './ModulePanel';
 import ColonyPanel from './colony/ColonyPanel';
 import BattleTab from './battle/BattleTab';
 import HangarTab from './hangar/HangarTab';
+import StarTechPanel from './starTech/StarTechPanel';
 import { computeColonyEconomy, getBuildingSourceBreakdown } from '@/lib/colony/economy';
 import { computeCrewFoodCost, famineHalveGold } from '@/lib/turn/shipTurn';
 import { getNextTurnHints } from '@/lib/turn/nextTurnHints';
@@ -171,7 +174,13 @@ interface GameScreenProps {
   onRecallMining: (nodeId: string) => void;
   onAbandonMining: (nodeId: string) => void;
   onStartMiningRescue: (nodeId: string, fleetId: string) => void;
-  onSellPlanetGoods: (goodId: PlanetGoodId, quantity: number) => void;
+  // ===== 星工制造（阶段5A：生产线动作，全部来自 useStableActions 的稳定引用） =====
+  onStarSetRecipe: (uid: string, recipeId: StarRecipeId) => StarTechActionFeedback;
+  onStarStartBatch: (uid: string, recipeId: StarRecipeId, mode: 'single' | 'continuous') => StarTechActionFeedback;
+  onStarStopLine: (uid: string) => StarTechActionFeedback;
+  onStarStopAll: () => StarTechActionFeedback;
+  /** 星工出口（阶段5B2：稳定 action = useStableActions 的 sellStarProduct） */
+  onSellStarProduct: (productId: StarProductId, quantity: number) => { success: boolean; message: string };
   // ===== 机库（V1.5 §10.1：卡库 / 舰队 / 编成）只接「机库」页签 =====
   /** 删除一支舰队（DELETE_BATTLE_FLEET；出征中的舰队由 reducer 守卫拦住） */
   onDeleteBattleFleet: (fleetId: string) => void;
@@ -183,7 +192,7 @@ interface GameScreenProps {
   onToggleFleetDefending: (fleetId: string) => void;
 }
 
-type TabId = 'overview' | 'stocks' | 'materials' | 'production' | 'products' | 'events' | 'loan' | 'trade' | 'galaxy' | 'battle' | 'hangar' | 'archaeology' | 'colony' | 'module' | 'redeem' | 'goldlog' | 'save';
+type TabId = 'overview' | 'stocks' | 'materials' | 'production' | 'starTech' | 'products' | 'events' | 'loan' | 'trade' | 'galaxy' | 'battle' | 'hangar' | 'archaeology' | 'colony' | 'module' | 'redeem' | 'goldlog' | 'save';
 
 // 空引用常量：避免每次渲染新建 {} / [] 击穿内嵌面板的 memo
 const EMPTY_REPUTATION: Record<string, number> = {};
@@ -200,6 +209,7 @@ const tabs: { id: TabId; label: string; shortLabel: string; icon: React.ElementT
   { id: 'stocks', label: '股票', shortLabel: '股票', icon: TrendingUp },
   { id: 'materials', label: '原料', shortLabel: '原料', icon: Package },
   { id: 'production', label: '生产', shortLabel: '生产', icon: Factory },
+  { id: 'starTech', label: '星工制造', shortLabel: '星工', icon: Atom },
   { id: 'products', label: '集会', shortLabel: '集会', icon: ShoppingCart },
   { id: 'events', label: '事件', shortLabel: '事件', icon: Sparkles },
   { id: 'loan', label: '贷款', shortLabel: '贷款', icon: Banknote },
@@ -298,7 +308,11 @@ export default function GameScreen({
   onRecallMining,
   onAbandonMining,
   onStartMiningRescue,
-  onSellPlanetGoods,
+  onStarSetRecipe,
+  onStarStartBatch,
+  onStarStopLine,
+  onStarStopAll,
+  onSellStarProduct,
   onDeleteBattleFleet,
   onReplenishFleet,
   onRenameBattleFleet,
@@ -442,12 +456,12 @@ export default function GameScreen({
       onAcceptContract: onAcceptContract,
       onCompleteContract: onCompleteContract,
       onBlackMarketBuy: onBlackMarketBuy,
-      // 星产卖出（L1）：行模型由 lib/mining/miningView.planetGoodTradeRows 算好（含声望/距离折价后的单价），
-      // UI 只渲染；数量与可卖上限同源于 mining.goods
-      planetGoodRows: planetGoodTradeRows(gameState),
-      onSellPlanetGoods,
+      // 星工出口（阶段5B2）：整份 gameState 给面板读门禁/行情/预览价（与 useTrade 结算同源），
+      // 回调为稳定引用，UI 只渲染纯函数结果与回执
+      starSellState: gameState,
+      onSellStarProduct,
     };
-  }, [currentShip, gameState, onTravelToNode, onBuySpecialty, onSellSpecialty, onExploreFaction, onInvestFaction, onGatherIntel, onAcceptContract, onCompleteContract, onBlackMarketBuy, onSellPlanetGoods]);
+  }, [currentShip, gameState, onTravelToNode, onBuySpecialty, onSellSpecialty, onExploreFaction, onInvestFaction, onGatherIntel, onAcceptContract, onCompleteContract, onBlackMarketBuy, onSellStarProduct]);
 
   const confirmNextTurn = () => {
     setShowConfirmNext(false);
@@ -657,7 +671,7 @@ export default function GameScreen({
               </button>
             </div>
           )}
-          {/* ===== 页签内容区（17 个页签全部常驻挂载，靠 hidden 切换）=====
+          {/* ===== 页签内容区（18 个页签全部常驻挂载，靠 hidden 切换）=====
               整块只加一个错误边界：某个页签渲染抛错时只显示一张紧凑错误卡，不再把整棵根树带走（白屏）。
               ⚠ **不要给这个 ErrorBoundary 加 key={activeTab}**：key 变化会让 React 卸载重挂整棵页签子树，
                 页签里所有 useState 都会被清空（事件结果卡、机库选中项、子标签……），与下面"跨页签保留状态"的
@@ -693,6 +707,15 @@ export default function GameScreen({
               shipIndex={0}
               materials={gameState.materials}
               onStartProduction={onStartProduction}
+            />
+          </div>
+          <div className={activeTab === 'starTech' ? '' : 'hidden'}>
+            <StarTechPanel
+              gameState={gameState}
+              onSetRecipe={onStarSetRecipe}
+              onStartBatch={onStarStartBatch}
+              onStopLine={onStarStopLine}
+              onStopAll={onStarStopAll}
             />
           </div>
           <div className={activeTab === 'products' ? '' : 'hidden'}>
@@ -824,6 +847,7 @@ export default function GameScreen({
             <ColonyPanel
               ship={currentShip}
               planetGoods={gameState.mining.goods}
+              starIndustry={gameState.starIndustry}
               onFoundColony={onFoundColony}
               onBuild={onBuildColonyBuilding}
               onRecruitPop={onRecruitPop}
@@ -882,7 +906,7 @@ export default function GameScreen({
       {/* ==================== 移动端底部 Tab 栏 ====================
           全部页签都要渲染（曾用 tabs.slice(0, 11) 导致"改造/兑换"根本不出现）；
           结构 = **单行**：「结束回合 / 音乐」钉在左侧不动（每回合都要点的按钮永远在拇指位），
-          右侧 15 个页签横向滚动 + 可见拖动条（切页签会自动把它滚进视野，右缘有渐隐提示"还有"）。
+          右侧 16 个页签横向滚动 + 可见拖动条（切页签会自动把它滚进视野，右缘有渐隐提示"还有"）。
           栏高恒为一行（≈64px），配合根容器 pb-[68px] 留位；nav 自身带 env(safe-area-inset-bottom)
           以避开 iPhone 底部横条。
           ⚠ 别改回 flex-wrap + min-w：375/390px 机型会排成多行（曾排到 140px）压住内容。 */}
@@ -910,7 +934,7 @@ export default function GameScreen({
               <span className="text-[10px] font-bold whitespace-nowrap">{bgmMuted ? '静音' : '音乐'}</span>
             </button>
           </div>
-          {/* 滚动区：15 个页签（56px/个，一屏约 6~7 个；**全部渲染**，靠横向拖动到达） */}
+          {/* 滚动区：16 个页签（56px/个，一屏约 6~7 个；**全部渲染**，靠横向拖动到达） */}
           <div className="relative flex-1 min-w-0">
             <div
               ref={tabStripRef}
@@ -1136,7 +1160,7 @@ function OverviewTab({
         const shipStardust = sumShipIncome(ship, 'stardust');
         const shipGold = sumShipIncome(ship, 'gold');
         // 殖民地数据（统一走 economy 模块估算，金币/领袖科研取中值）
-        const eco = ship.colony?.phase === 'active' ? computeColonyEconomy(ship.colony, { relics: ship.relics, permaBonuses: ship.galaxy?.permaBonuses || [] }) : null;
+        const eco = ship.colony?.phase === 'active' ? computeColonyEconomy(ship.colony, { relics: ship.relics, permaBonuses: ship.galaxy?.permaBonuses || [], starIndustry: gameState.starIndustry }) : null;
         const colFood = eco?.food ?? 0, colAlloy = eco?.alloy ?? 0, colStardust = eco?.stardust ?? 0;
         const colGold = eco?.gold ?? 0, colRP = eco?.research ?? 0, colFoodCost = eco?.foodCost ?? 0;
         const colMats: Record<string, number> = eco?.materials ?? {};

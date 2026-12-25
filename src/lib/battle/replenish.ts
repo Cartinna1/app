@@ -14,6 +14,7 @@
 
 import type { GameState, Reinforcement } from '@/types/game';
 import type { BattleFleet, BattleFleetContribution, ShipCardDef, ShipCardId } from '@/types/battle';
+import type { StarIndustryState, StarItemCost, StarRecipeId } from '@/types/starTech';
 import type { BuildQueueItem } from './shipyard';
 import { BATTLE_TUNING } from '@/data/battle/tuning';
 import { EVENT_LOG_LIMIT } from '@/data/gameData';
@@ -31,6 +32,7 @@ import { colonyNodeId } from './expedition';
 import { getGalaxyTurns } from '@/lib/galaxy/graph';
 import { getBlockedNodeIds } from '@/lib/galaxy/access';
 import { firstMissing, flattenCost, payCost } from '@/lib/turn/resourceCost';
+import { deductStarItems, firstMissingStarItems } from '@/lib/starTech/inventory';
 
 // ---------------- 下单预检 ----------------
 
@@ -45,6 +47,8 @@ export interface ReplenishCost {
   gold: number;
   alloy: number;
   materials: Record<string, number>;
+  /** 星工实物（M/SP，固定整件；已入队那几张的聚合） */
+  starItems: StarItemCost;
 }
 
 /**
@@ -78,11 +82,19 @@ function inflightReplenishCount(state: GameState, fleetId: string): number {
   return n;
 }
 
-function addCost(total: ReplenishCost, cost: { gold?: number; alloy?: number; materials?: Record<string, number> }): void {
+function addCost(
+  total: ReplenishCost,
+  cost: { gold?: number; alloy?: number; materials?: Record<string, number>; starItems?: StarItemCost },
+): void {
   total.gold += cost.gold || 0;
   total.alloy += cost.alloy || 0;
   for (const [id, amount] of Object.entries(cost.materials || {})) {
     total.materials[id] = (total.materials[id] || 0) + amount;
+  }
+  for (const [id, amount] of Object.entries(cost.starItems || {})) {
+    if (!amount) continue;
+    const key = id as StarRecipeId;
+    total.starItems[key] = (total.starItems[key] || 0) + amount;
   }
 }
 
@@ -132,10 +144,13 @@ export function replenishPlan(state: GameState, fleetId: string): ReplenishPlan 
 
   const enqueue: ShipCardId[] = [];
   const skipped: ReplenishSkip[] = [];
-  const cost: ReplenishCost = { gold: 0, alloy: 0, materials: {} };
+  const cost: ReplenishCost = { gold: 0, alloy: 0, materials: {}, starItems: {} };
   // 资源"预算"投影：已排进去的那几艘先从预算是扣掉，后面的卡才不会被重复算成买得起。
   // 用的是 resourceCost 的现有扣减/校验（不在本文件另写一份扣费）。
   const projected = { ...ship, materials: { ...(ship.materials || {}) } };
+  // 星工实物预算投影：deductStarItems 是纯函数（返回新对象），不改 state.starIndustry。
+  // 已排进去的星工件先扣掉，后面同型船才不会重复把同一件制品算成两艘都买得起。
+  let projectedStar: StarIndustryState = state.starIndustry;
 
   for (const cardId of lost) {
     if (enqueue.length >= capacity) break;   // 剩下的留在 lostShips 里，下次再补
@@ -161,7 +176,13 @@ export function replenishPlan(state: GameState, fleetId: string): ReplenishPlan 
       skipped.push({ cardId, reason: missing });
       continue;
     }
+    const missingStar = firstMissingStarItems(projectedStar, itemCost.starItems);
+    if (missingStar) {
+      skipped.push({ cardId, reason: missingStar });
+      continue;
+    }
     payCost(projected, undefined, flattenCost(itemCost));
+    projectedStar = deductStarItems(projectedStar, itemCost.starItems);
     enqueue.push(cardId);
     addCost(cost, itemCost);
   }

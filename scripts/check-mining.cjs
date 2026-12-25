@@ -217,13 +217,13 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check(MT.canStartRescue(colonyOnly, COLONY, 1).ok === false, '殖民地矿点不能清剿（没有劫掠）');
 
   // ============ ⑩ 存档 ============
-  console.log('\n=== ⑩ 存档（v11） ===');
-  check(SV.SAVE_VERSION === 11, 'SAVE_VERSION = 11', String(SV.SAVE_VERSION));
+  console.log('\n=== ⑩ 存档（v12） ===');
+  check(SV.SAVE_VERSION === 12, 'SAVE_VERSION = 12', String(SV.SAVE_VERSION));
   const gs = createInitialGameState();
   check(!!gs.mining, 'createInitialGameState 带 mining');
   const saved = SV.buildSaveData(gs);
   check(!!saved.mining, 'buildSaveData 写入 mining');
-  check(saved.saveVersion === 11, '存档版本写入 11');
+  check(saved.saveVersion === 12, '存档版本写入 12');
   const oldSave = { turn: 5, ships: [] };
   const loaded = SV.stateFromSave(oldSave);
   check(!!loaded.mining && Object.keys(loaded.mining.sites).length === 10, '旧档（无 mining）→ 兜底 10 个矿点');
@@ -393,28 +393,24 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const abandonInTransit = D(claimed, { type: 'ABANDON_MINING', nodeId: 'c_polar' });
   check(abandonInTransit.mining.sites.c_polar.state === 'deploying', '在途期间不能弃占（reducer 守卫）');
 
-  // 卖星产：数量与上限同源、超量只卖持有的
-  // ⚠ 卖出与特产同一条贸易前置守卫（必须停靠势力星系）→ 夹具把母舰放在 f01，否则一律卖不动
+  // 星产现金直销已移除（阶段5B2）：SELL_PLANET_GOODS / sellPlanetGoods 全链删除，
+  // 不再存在把 mining.goods 换成金币的 reducer 路径（旧夹具保留在势力星系，确认也卖不动）。
   const withGoods = {
     ...mk(),
     ships: [{ ...mk().ships[0], galaxy: { ...(mk().ships[0].galaxy || {}), currentNodeId: 'f01' } }],
     mining: { ...MT.createInitialMiningState(), goods: { ...PG.createEmptyPlanetGoods(), frost_crystal: 5 } },
   };
-  const sold3 = D(withGoods, { type: 'SELL_PLANET_GOODS', goodId: 'frost_crystal', quantity: 3 });
-  check(sold3.mining.goods.frost_crystal === 2, '卖 3 → 剩 2（同源于 goods）', String(sold3.mining.goods.frost_crystal));
-  check(sold3.ships[0].gold === withGoods.ships[0].gold + PG.getPlanetGood('frost_crystal').basePrice * 3, '卖价 = basePrice × 数量');
-  const oversell = D(withGoods, { type: 'SELL_PLANET_GOODS', goodId: 'frost_crystal', quantity: 99 });
-  check(oversell.mining.goods.frost_crystal === 0, '超量卖出 → 只卖掉持有的 5');
-  const sellZero = D(withGoods, { type: 'SELL_PLANET_GOODS', goodId: 'ruin_core', quantity: 3 });
-  check(sellZero.mining.goods.ruin_core === 0 && sellZero.ships[0].gold === withGoods.ships[0].gold, '没有库存 → 卖不动');
-  // 不在势力星系 / 跃迁中 → 卖不动（与特产同一条守卫，reducer 也拦，不只是界面）
+  const staleSell = D(withGoods, { type: 'SELL_PLANET_GOODS', goodId: 'frost_crystal', quantity: 3 });
+  check(staleSell === withGoods, '星产直销已移除：reducer 无 SELL_PLANET_GOODS case，dispatch 原样返回同一 state');
+  check(staleSell.mining.goods.frost_crystal === 5 && staleSell.ships[0].gold === withGoods.ships[0].gold,
+    '已移除的星产卖出 action 不扣库存、不加金币（无旁路）');
   const movedShip = (galaxy) => ({ ...withGoods, ships: [{ ...withGoods.ships[0], galaxy: { ...(withGoods.ships[0].galaxy || {}), ...galaxy } }] });
   const sellNoFaction = D(movedShip({ currentNodeId: 'c_polar' }), { type: 'SELL_PLANET_GOODS', goodId: 'frost_crystal', quantity: 2 });
   check(sellNoFaction.mining.goods.frost_crystal === 5 && sellNoFaction.ships[0].gold === withGoods.ships[0].gold,
-    '不在势力星系 → 不能卖星产（reducer 守卫）');
+    '非势力星系也没有旧的星产卖出分支（库存与金币都不变）');
   const sellTraveling = D(movedShip({ currentNodeId: 'f01', travelTurnsRemaining: 2 }), { type: 'SELL_PLANET_GOODS', goodId: 'frost_crystal', quantity: 2 });
   check(sellTraveling.mining.goods.frost_crystal === 5 && sellTraveling.ships[0].gold === withGoods.ships[0].gold,
-    '跃迁中 → 不能卖星产（reducer 守卫）');
+    '跃迁中也没有旧的星产卖出分支（库存与金币都不变）');
 
   // ============ ⑫ 矿区战斗接线 ============
   console.log('\n=== ⑫ 矿区战斗接线（TICK_MINING 建场 + END_BATTLE 收尾） ===');
@@ -484,7 +480,8 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
   // ============ ⑬ 渲染模型 ============
   console.log('\n=== ⑬ 矿点区块渲染模型 ===');
-  const { miningOverview, miningEtaText, miningStockText, planetGoodTradeRows } = await import('@/lib/mining/miningView');
+  const miningViewMod = await import('@/lib/mining/miningView');
+  const { miningOverview, miningEtaText, miningStockText } = miningViewMod;
   const viewState = {
     ...tick2,
     ships: [{ ...tick2.ships[0], galaxy: { ...(tick2.ships[0].galaxy || {}), colonizedNodeId: 'c_ocean', visitedNodes: ['c_ocean', 'c_polar'] } }],
@@ -507,9 +504,7 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check(miningEtaText(3) === '还有 3 回合抵达', 'etaText 正常值', miningEtaText(3));
   check(miningEtaText(0) === '', 'etaText 0 → 空串（不渲染"还有 0 回合"）');
   check(/星产 \d+\/\d+/.test(miningStockText(viewState)), 'stockText 形如「星产 n/m」', miningStockText(viewState));
-  const tradeRows = planetGoodTradeRows(withGoods);
-  check(tradeRows.length === 1 && tradeRows[0].sellable === 5 && tradeRows[0].amount === 5, 'tradeRows 的 amount / sellable 都等于仓库数量');
-  check(tradeRows[0].iconSrc === PG.getPlanetGoodIcon('frost_crystal'), 'tradeRows 带星产图标（唯一出口 getPlanetGoodIcon）');
+  check(miningViewMod.planetGoodTradeRows === undefined, '旧星产直销行模型 planetGoodTradeRows 已从 miningView 导出中删除（不再有行模型）');
   check(view.rows.every((r) => r.iconSrc === PG.getPlanetGoodIcon(r.goodId)), '矿点行的星产图标同源（getPlanetGoodIcon）');
   // H5：在途矿点的渲染模型里不出现「弃占」按钮（与 reducer 守卫同口径）
   const depRow = miningOverview({ ...mk(), mining: MT.startDeploy(mk().mining, 'c_polar', 'fl-1', 3) })
@@ -590,14 +585,16 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check(/dispatch\(\{\s*type:\s*'TICK_MINING'\s*\}\)/.test(useTurnSrc), 'useTurn 里有 `dispatch({ type: \'TICK_MINING\' })` 调用（不是只有注释）');
   check(/Extract<GameAction, \{ type: 'TICK_MINING' \}>/.test(useTurnSrc), "useTurn 的 dispatch 窄联合里列了 TICK_MINING（否则 tsc 会报 TS2322）");
   const reducerSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/hooks/gameReducer.ts'), 'utf8');
-  for (const t of ['CLAIM_MINING', 'RECALL_MINING', 'ABANDON_MINING', 'START_MINING_RESCUE', 'TICK_MINING', 'SELL_PLANET_GOODS']) {
+  for (const t of ['CLAIM_MINING', 'RECALL_MINING', 'ABANDON_MINING', 'START_MINING_RESCUE', 'TICK_MINING']) {
     check(new RegExp("case '" + t + "'").test(reducerSrc), 'reducer 处理 ' + t);
   }
+  check(!/SELL_PLANET_GOODS/.test(reducerSrc), 'reducer 无 SELL_PLANET_GOODS case / 注释残留（星产直销已移除）');
   // 每个新 action 都必须**真的有人派发**（AGENTS §九：别留死 action）
   const gameStateSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/hooks/useGameState.ts'), 'utf8');
-  for (const t of ['CLAIM_MINING', 'RECALL_MINING', 'ABANDON_MINING', 'START_MINING_RESCUE', 'SELL_PLANET_GOODS']) {
+  for (const t of ['CLAIM_MINING', 'RECALL_MINING', 'ABANDON_MINING', 'START_MINING_RESCUE']) {
     check(new RegExp("type: '" + t + "'").test(gameStateSrc), 'useGameState 派发 ' + t);
   }
+  check(!/SELL_PLANET_GOODS|sellPlanetGoods/.test(gameStateSrc), 'useGameState 不再派发 / 引用 SELL_PLANET_GOODS（无死 action 包装）');
   // 机库总览挂了矿点区块；GameScreen 把动作透传下去
   const hangarSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/components/hangar/HangarTab.tsx'), 'utf8');
   check(/<MiningSection/.test(hangarSrc), '机库总览挂载 MiningSection');
@@ -974,25 +971,9 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check(tickMiningBattle.battle && tickMiningBattle.battle.boss.bodyMax === 12,
     'TICK_MINING 建的矿区战本体 12（20 × 60%）', String(tickMiningBattle.battle && tickMiningBattle.battle.boss.bodyMax));
 
-  // ---- L4：星产卖出价（声望 / 距离折价，不受特产 buff 影响） ----
-  check(TP.getPlanetGoodSellUnitPrice(300, 0, 1) === 300, '中立 + 乘数 1 → 基准价');
-  check(TP.getPlanetGoodSellUnitPrice(300, 40, 1) === 360, '盟友（+20%）→ 360');
-  check(TP.getPlanetGoodSellUnitPrice(300, -30, 1) === 180, '敌意（−40%）→ 180');
-  check(TP.getPlanetGoodSellUnitPrice(300, 0, 2) === 600, '距离乘数 2 → 600');
-  check(TP.getPlanetGoodSellRevenue(360, 3) === 1080, '总收益 = 单价 × 数量（显示与结算同源）');
-  const sellState = {
-    ...withGoods,
-    ships: [{ ...withGoods.ships[0], galaxy: { ...(withGoods.ships[0].galaxy || {}), currentNodeId: 'f01' } }],
-    factionReputation: { f01: 40 },
-    factionSellMultipliers: { f01: 2 },
-  };
-  const { planetGoodTradeRows: pgRows } = await import('@/lib/mining/miningView');
-  const pgRow = pgRows(sellState).find((r) => r.goodId === 'frost_crystal');
-  const expectedUnit = TP.getPlanetGoodSellUnitPrice(PG.getPlanetGood('frost_crystal').basePrice, 40, 2);
-  check(pgRow && pgRow.unitPrice === expectedUnit, '贸易面板单价走声望/距离折价', pgRow && String(pgRow.unitPrice));
-  const soldAtFaction = D(sellState, { type: 'SELL_PLANET_GOODS', goodId: 'frost_crystal', quantity: 5 });
-  check(soldAtFaction.ships[0].gold === sellState.ships[0].gold + TP.getPlanetGoodSellRevenue(expectedUnit, 5),
-    'reducer 卖出与面板同源（差 1 金币都不行）');
+  // ---- L4（阶段5B2 改写）：星产现金直销已移除，旧卖价 helper 也一并删除 ----
+  check(TP.getPlanetGoodSellUnitPrice === undefined && TP.getPlanetGoodSellRevenue === undefined,
+    'tradePrice 的星产卖出单价 / 收益 helper 已随直销入口删除（不再保留第二份卖价口径）');
 
   // ---- 静态断言：效果都有人读（"数据里有 + UI 显示了 ≠ 规则生效"） ----
   const costSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/lib/colony/costs.ts'), 'utf8');
@@ -1008,23 +989,43 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check(!/MAX_CONCURRENT_BUILDS\s*-\s*activeBuildCount/.test(yardSrc), 'shipyard 不再直接用常量算空闲位（读函数）');
   check(/playerBodyHp/.test(reducerSrc) && /asMiningRaidBattle/.test(reducerSrc), 'reducer 传 bodyHp 且矿区战走采矿劫掠队');
   const useTurnSrc2 = fs.readFileSync(pathMod.join(ROOT2, 'src/hooks/useTurn.ts'), 'utf8');
-  check(/maxConcurrentBuilds\(afterColony\)/.test(useTurnSrc2), 'useTurn 把 maxConcurrentBuilds 传给 advanceQueue');
+  check(/maxConcurrentBuilds\((?:afterColony|afterStar)\)/.test(useTurnSrc2), 'useTurn 把 maxConcurrentBuilds 传给 advanceQueue');
   const panelSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/components/colony/ColonyPanel.tsx'), 'utf8');
   check(/starUpkeepView/.test(panelSrc) && /costGoods/.test(panelSrc), '殖民地面板显示星产消耗 / 可维持回合');
   const tradePanelSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/components/TradePanel.tsx'), 'utf8');
-  check(/planetGoodRows/.test(tradePanelSrc) && /onSellPlanetGoods/.test(tradePanelSrc), '贸易面板有「星产」分组（L1）');
+  const starExportSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/components/starTech/StarExportPanel.tsx'), 'utf8');
+  check(/star-export/.test(tradePanelSrc) && /label: '星工出口'/.test(tradePanelSrc) && /<StarExportPanel\b/.test(tradePanelSrc)
+    && /onSellStarProduct/.test(tradePanelSrc) && /starSellState/.test(tradePanelSrc),
+    '贸易面板新增「星工出口」子页（StarExportPanel + onSellStarProduct + starSellState），旧「星产」分组已删除');
+  check(!/planetGoodRows|onSellPlanetGoods|getPlanetGoodSellRevenue|StarGoodIcon|PlanetGoodId|PlanetGoodTradeRow/.test(tradePanelSrc),
+    'TradePanel 不再有星产直销的行模型 / 回调 / 图标 / 旧卖价 helper 引用');
+  const miningViewSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/lib/mining/miningView.ts'), 'utf8');
+  check(!/planetGoodTradeRows|PlanetGoodTradeRow|getPlanetGoodSellUnitPrice|getPlanetGoodSellRevenue|SELL_PLANET_GOODS/.test(miningViewSrc),
+    'miningView 已移除星产直销行模型与旧卖价 import / 注释（只保留矿点视图）');
+  check(/tradeHereBlock/.test(starExportSrc) && /getStarProductSellGate/.test(starExportSrc)
+    && /getStarProductSellUnitPrice/.test(starExportSrc) && /getStarProductSellRevenue/.test(starExportSrc),
+    '星工出口面板走 lib/starTech/sell.ts 的同一套门禁 / 单价 / 到账纯函数（含 tradeHereBlock 位置提示）');
   const gameScreenSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/components/GameScreen.tsx'), 'utf8');
   check(/setMiningFocusTick/.test(gameScreenSrc), '资源行「星产」可点击跳转（L5）');
+  check(/starSellState: gameState/.test(gameScreenSrc) && /onSellStarProduct/.test(gameScreenSrc)
+    && !/planetGoodRows|planetGoodTradeRows|onSellPlanetGoods|PlanetGoodTradeRow/.test(gameScreenSrc)
+    && !/import type \{ PlanetGoodId \}/.test(gameScreenSrc),
+    'GameScreen 已移除星产直销 props / 行模型，改为透传 starSellState + onSellStarProduct');
+  const appSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/App.tsx'), 'utf8');
+  check(/onSellStarProduct=\{sellStarProduct\}/.test(appSrc) && !/sellPlanetGoods|onSellPlanetGoods/.test(appSrc),
+    'App 已把 sellStarProduct 接到 onSellStarProduct，旧 sellPlanetGoods 已删除');
+  const gameTypesSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/types/game.ts'), 'utf8');
+  check(!/SELL_PLANET_GOODS/.test(gameTypesSrc), 'GameAction 联合不再包含 SELL_PLANET_GOODS');
   // 卖出出口唯一 = 贸易面板；机库不做贩卖（用户 2026-12-04 裁定）+ 与特产同一条前置守卫
   const miningSectionSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/components/hangar/MiningSection.tsx'), 'utf8');
   check(!/onSell/.test(miningSectionSrc) && !/卖出（/.test(miningSectionSrc), '机库矿点区块不再有贩卖功能');
   const hangarSrc3 = fs.readFileSync(pathMod.join(ROOT2, 'src/components/hangar/HangarTab.tsx'), 'utf8');
   check(!/onSellPlanetGoods/.test(hangarSrc3), '机库不再透传卖星产动作');
-  check(!/onSellPlanetGoods=\{onSellPlanetGoods\}/.test(gameScreenSrc), 'GameScreen 不再把卖星产动作传给机库');
-  check(/需要停靠势力星系才能卖出星产/.test(tradePanelSrc), '贸易面板：不在势力星系时不给卖（写明原因）');
-  check(/tradeHereBlock/.test(reducerSrc), 'reducer 的卖星产走 tradeHereBlock 守卫（界面能点 ≠ 照收）');
+  check(!/onSellPlanetGoods/.test(gameScreenSrc) && !/onSellPlanetGoods/.test(tradePanelSrc), 'GameScreen / TradePanel 均无 onSellPlanetGoods 透传');
+  check(!/tradeHereBlock/.test(reducerSrc), 'reducer 不再有星产直销的 tradeHereBlock 守卫分支');
   const useTradeSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/hooks/useTrade.ts'), 'utf8');
-  check(/tradeHereBlock/.test(useTradeSrc), '特产买卖与星产卖出共用同一条贸易前置守卫');
+  check(/tradeHereBlock/.test(useTradeSrc) && /tradeHereBlock/.test(starExportSrc), '特产买卖与星工出口共用同一条贸易前置守卫（access.tradeHereBlock）');
+  check(!/getPlanetGoodSellUnitPrice|getPlanetGoodSellRevenue/.test(tradeSrc), 'tradePrice 已删除星产卖出专属 helper（无第二份卖价口径）');
   // 舰队徽章：在途 ≠ 已开采（用户误以为"开采中 = 已到达"）
   check(rowsFree[0].miningLabel === '' && rowsG1[0].miningLabel === '驻守矿点', 'FleetRow.miningLabel：没占用=空串 / 驻守=驻守矿点');
   const deployLabelState = fleetRows(gDeploy)[0];
@@ -1043,7 +1044,7 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const starIconSrcFile = fs.readFileSync(pathMod.join(ROOT2, 'src/components/StarGoodIcon.tsx'), 'utf8');
   check(/onError/.test(starIconSrcFile) && /slice\(0, 1\)/.test(starIconSrcFile), '星产图标缺图时保留色块+首字（不整块隐藏，H8）');
   check(/StarGoodIcon/.test(miningSectionSrc) && /r\.iconSrc/.test(miningSectionSrc), '矿点行渲染星产图标');
-  check(/StarGoodIcon/.test(tradePanelSrc) && /r\.iconSrc/.test(tradePanelSrc), '贸易「星产」行渲染星产图标');
+  check(!/StarGoodIcon/.test(tradePanelSrc), '贸易面板不再渲染星产图标行（StarGoodIcon 只在矿点行使用）');
 
   // ============ 汇总 ============
   console.log('\n=== 星产与开采（M1-A / M1-B / M1-C）验收结果 ===');

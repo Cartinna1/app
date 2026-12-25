@@ -18,6 +18,8 @@ import { getEffectiveMaxPop } from './costs';
 import { isStarBuildingActive, STAR_FOOD_PCT, STAR_POWER_USE_PCT } from './starBuildings';
 import { RELIC_ALLOY_MANUAL, RELIC_UNFINISHED_MIRROR, RELIC_DEEP_DRILL, RELIC_BLANK_IDOL } from '@/data/relics';
 import { getPermaBonusValue } from '@/data/galaxy/permaBonuses';
+import type { StarIndustryState } from '@/types/starTech';
+import { getStarIndustryPowerUse } from '@/lib/starTech/turn';
 
 /** 遗物「空白神像」：全部建筑产出 +10%（与领袖全员加成同口径，加算） */
 const BLANK_IDOL_PCT = 10;
@@ -217,16 +219,24 @@ export interface ColonyEconomy {
   power: ColonyPowerInfo;
 }
 
-export interface ColonyEconomyOptions {
-  /** 停电中（跳过一切非电能产出）。回合结算时按结算后的电能状态传入 */
-  blackout?: boolean;
-  /** true = 实际结算（金币区间、领袖科研区间、随机原料均掷骰）；false/缺省 = 确定性估算（取中值） */
-  random?: boolean;
+/** computeColonyPower 的入参（结算 / 面板 / 预告共用）。 */
+export interface ColonyPowerOptions {
   /** 母舰遗物（结算与显示共用的遗物加成，如 r_008 合金精炼手册）。
    *  必填：漏传会让遗物加成静默失效（显示与结算分叉），故由 TS 强制所有调用点传值。 */
   relics: { id: string }[];
   /** 考古永久加成 id（ship.galaxy.permaBonuses）。必填，理由同 relics：漏传会让永久加成静默失效 */
   permaBonuses: string[];
+  /** 星工制造状态（可选；缺省 = 不把星工在制耗电计入，旧调用/旧测试口径不变）。
+   *  只统计「已建成 + active + 有 batch」的星工线（getStarIndustryPowerUse 唯一口径）；
+   *  停机 / 连产等待 / 无 batch 一律不加。计入 totalUse 后再统一套负载平衡等折扣。 */
+  starIndustry?: StarIndustryState;
+}
+
+export interface ColonyEconomyOptions extends ColonyPowerOptions {
+  /** 停电中（跳过一切非电能产出）。回合结算时按结算后的电能状态传入 */
+  blackout?: boolean;
+  /** true = 实际结算（金币区间、领袖科研区间、随机原料均掷骰）；false/缺省 = 确定性估算（取中值） */
+  random?: boolean;
 }
 
 /** 领袖全员加成（levelBonuses 中 'ALL' 键的合计，% 值） */
@@ -270,7 +280,7 @@ function sumPowerLeaderBonus(colony: Colony): Record<string, number> {
 /** 电能结算：发电、耗电、净电能（permaBonuses/relics 必填，理由同 ColonyEconomyOptions） */
 export function computeColonyPower(
   colony: Colony,
-  opts: { relics: { id: string }[]; permaBonuses: string[] }
+  opts: ColonyPowerOptions
 ): ColonyPowerInfo {
   const planet = colony.planetType ? getPlanetById(colony.planetType) : undefined;
   const lAllBonus = sumAllLeaderBonus(colony);
@@ -322,8 +332,13 @@ export function computeColonyPower(
     if (!inst.active) continue;
     const def = getBuildingDef(inst.defId);
     if (!def || def.outputType === 'power') continue; // 电力建筑自身不耗电
+    // 星工建筑（B45–B54）的耗电是动态的：只有在制 batch 才计，统一在下面用 getStarIndustryPowerUse 加。
+    // 现阶段星工建筑尚未并入 FULL_BUILDINGS；阶段 4 并入后也必须跳过这里的常驻 powerConsumption，防双算。
+    if (def.category === 'starTech') continue;
     totalUse += def.powerConsumption || 0;
   }
+  // 星工在制耗电：计入 totalUse 之后、所有折扣（l21Pct / starUsePct / planetUseMult）之前，统一作用。
+  totalUse += opts.starIndustry ? getStarIndustryPowerUse(colony, opts.starIndustry) : 0;
   // 负载平衡（总消耗 × 折扣，ceil 取整）——数据驱动：levelExtras.powerUseReduction（%），多领袖取最高；
   // 终极技能 type 'powerUse'（如 L21 零损耗电网）在此之上叠加，合计钳制 ≤100%
   let l21Pct = 0;
@@ -360,7 +375,9 @@ export function computeColonyFoodCost(colony: Colony): { foodPerPop: number; foo
 
 const RANDOM_MAT_IDS = ['oil', 'gold_ore', 'carbon', 'dark_matter', 'quantum', 'silicon'];
 
-/** 殖民地每回合经济结算（产出 + 食物消耗 + 电能） */
+/** 殖民地每回合经济结算（产出 + 食物消耗 + 电能）。
+ *  opts.starIndustry（可选）原样透传给 computeColonyPower：星工在制批次耗电计入 power；
+ *  不传 = 保持旧口径（旧调用 / 旧测试不受影响）。 */
 export function computeColonyEconomy(colony: Colony, opts: ColonyEconomyOptions): ColonyEconomy {
   const random = opts.random === true;
   const blackout = opts.blackout === true;

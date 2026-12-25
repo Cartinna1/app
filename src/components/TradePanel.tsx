@@ -1,18 +1,17 @@
 import { useState, useMemo, memo, useEffect } from 'react';
-import type { Mothership, Faction, TradePolicy, PolicyEffect, FactionContract } from '@/types/game';
+import type { Mothership, Faction, TradePolicy, PolicyEffect, FactionContract, GameState } from '@/types/game';
 import { getSellPrice, getReputationTier } from '@/data/factions';
 import { summarizeBuffs, isBuffExpiringSoon, getBuffRemainingTurns, getBuffMultiplier } from '@/lib/turn/factionTurn';
-import { getSpecialtyBuyUnitPrice, getSpecialtySellRevenue, getBlackMarketTotal, getBlackMarketMaxQty, getPlanetGoodSellRevenue } from '@/lib/turn/tradePrice';
+import { getSpecialtyBuyUnitPrice, getSpecialtySellRevenue, getBlackMarketTotal, getBlackMarketMaxQty } from '@/lib/turn/tradePrice';
 import { getContractItemName, getContractRemainingTurns, SMUGGLING_SUCCESS_RATE } from '@/lib/turn/contracts';
-import type { PlanetGoodId } from '@/types/mining';
-import type { PlanetGoodTradeRow } from '@/lib/mining/miningView';
+import type { StarProductId } from '@/types/starTech';
 import { RELIC_DECIPHERER } from '@/data/relics';
 import { BLACK_MARKET_DEFAULT, INVEST_GOLD_PER_REP, INVEST_MAX_PER_TURN } from '@/data/exchangeRates';
 import { getGalaxyNode } from '@/data/galaxy/nodes';
 import { getKnownFactionIds, getKnownRelation, getNodeDisplayName } from '@/lib/galaxy/knowledge';
 import { HOSTILE_REP_THRESHOLD } from '@/lib/galaxy/access';
 import { Globe, ShoppingCart, TrendingUp, Compass, Coins, Rocket, BarChart3, Radio, AlertTriangle, Package } from 'lucide-react';
-import StarGoodIcon from './StarGoodIcon';
+import StarExportPanel from './starTech/StarExportPanel';
 
 export interface TradePanelProps {
   factions: Faction[];
@@ -40,13 +39,13 @@ export interface TradePanelProps {
   onBlackMarketBuy: (factionId: string, itemId: string, qty: number) => { success: boolean; message: string };
   /** 由星图页签取代跃迁入口：置 true 时「势力列表」里不再显示跃迁按钮（只保留价格/声望/关系等信息） */
   hideTravelActions?: boolean;
-  /** 星产库存行（L1）：单价已含声望/距离折价（唯一真值 lib/mining/miningView.planetGoodTradeRows） */
-  planetGoodRows: PlanetGoodTradeRow[];
-  /** 卖出星产（数量与可卖上限同源于 mining.goods） */
-  onSellPlanetGoods: (goodId: PlanetGoodId, quantity: number) => void;
+  /** 星工出口：完整 GameState（门禁 / 行情 / 预览价与 useTrade 结算同源） */
+  starSellState: GameState;
+  /** 卖出星工制品（稳定回调 = useStableActions 的 sellStarProduct） */
+  onSellStarProduct: (productId: StarProductId, quantity: number) => { success: boolean; message: string };
 }
 
-type TradeTab = 'overview' | 'buy' | 'sell' | 'explore' | 'buy-invest' | 'intel';
+type TradeTab = 'overview' | 'buy' | 'sell' | 'star-export' | 'explore' | 'buy-invest' | 'intel';
 
 function TravelLockOverlay({ turnsRemaining, targetName }: { turnsRemaining: number; targetName: string }) {
   return (
@@ -60,14 +59,12 @@ function TravelLockOverlay({ turnsRemaining, targetName }: { turnsRemaining: num
   );
 }
 
-function TradePanel({ factions, ship, factionPrices, factionSellMultipliers, blackMarketMultiplier, buyStocks, sellDemands, buyBuffs, sellBuffs, factionPolicy, policyRemainingTurns, onTravel, onBuy, onSell, onExplore, onInvest, onGatherIntel, factionReputation, factionContracts, currentTurn, onAcceptContract, onCompleteContract, onBlackMarketBuy, hideTravelActions = false, planetGoodRows, onSellPlanetGoods }: TradePanelProps) {
+function TradePanel({ factions, ship, factionPrices, factionSellMultipliers, blackMarketMultiplier, buyStocks, sellDemands, buyBuffs, sellBuffs, factionPolicy, policyRemainingTurns, onTravel, onBuy, onSell, onExplore, onInvest, onGatherIntel, factionReputation, factionContracts, currentTurn, onAcceptContract, onCompleteContract, onBlackMarketBuy, hideTravelActions = false, starSellState, onSellStarProduct }: TradePanelProps) {
   const [activeTab, setActiveTab] = useState<TradeTab>('overview');
   const [selectedTarget, setSelectedTarget] = useState<string>('');
   const [buyQty, setBuyQty] = useState('1');
   const [sellFaction, setSellFaction] = useState('');
   const [sellQty, setSellQty] = useState('1');
-  /** 星产卖出数量（每个星产一条；默认 1，夹到可卖上限） */
-  const [pgQty, setPgQty] = useState<Record<string, number>>({});
   const [blackFaction, setBlackFaction] = useState<string>('');
   const [blackQty, setBlackQty] = useState('1');
   const [message, setMessage] = useState('');
@@ -193,6 +190,7 @@ function TradePanel({ factions, ship, factionPrices, factionSellMultipliers, bla
     { id: 'overview', label: '势力列表', icon: Globe },
     { id: 'buy', label: '购买特产', icon: ShoppingCart },
     { id: 'sell', label: '贩卖特产', icon: TrendingUp },
+    { id: 'star-export', label: '星工出口', icon: Package },
     { id: 'explore', label: '探索', icon: Compass },
     { id: 'intel', label: '打探消息', icon: Radio },
   ];
@@ -574,60 +572,13 @@ function TradePanel({ factions, ship, factionPrices, factionSellMultipliers, bla
               </>
             )}
 
-            {/* 星产卖出（L1）：**唯一卖出出口**（机库已按用户裁定移除贩卖）。
-                与特产同一条前置守卫：必须停靠势力星系、且不在跃迁中（reducer 同源守卫 =
-                lib/galaxy/access.tradeHereBlock，界面能点 ≠ reducer 会收）。 */}
-            <div className="mt-5 pt-4 border-t border-slate-700">
-              <h4 className="text-sm font-bold text-slate-200 mb-1 flex items-center gap-2">
-                <Package size={14} className="text-cyan-400" /> 星产
-              </h4>
-              {isTraveling ? (
-                <p className="text-xs text-amber-400">跃迁中，抵达后才能卖出星产。</p>
-              ) : !currentFactionId ? (
-                <p className="text-xs text-amber-400">需要停靠势力星系才能卖出星产（当前星系没有可交易的势力）。</p>
-              ) : planetGoodRows.length === 0 ? (
-                <p className="text-xs text-slate-500">还没有星产 —— 占有矿点后每回合自动产出。</p>
-              ) : (
-                <>
-                  <p className="text-xs text-slate-500 mb-2">
-                    在{currentFaction?.name || '当前势力'}卖出星产。单价已计声望与距离折价，不受特产 buff 影响。
-                  </p>
-                  <div className="space-y-1.5">
-                    {planetGoodRows.map((r) => {
-                      const qty = Math.max(1, Math.min(pgQty[r.goodId] ?? 1, r.sellable));
-                      return (
-                        <div key={r.goodId} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-700 bg-slate-800/40 px-3 py-2 text-xs">
-                          <span className="flex w-24 items-center gap-1.5 font-bold text-slate-300">
-                            <StarGoodIcon iconSrc={r.iconSrc} name={r.name} />
-                            <span>{r.name}</span>
-                          </span>
-                          <span className="text-slate-500">库存 {r.amount} · 单价 {r.unitPrice.toLocaleString()}</span>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            pattern="[0-9]*"
-                            value={String(qty)}
-                            onChange={(e) => {
-                              const n = Number(e.target.value.replace(/[^0-9]/g, '')) || 1;
-                              setPgQty((prev) => ({ ...prev, [r.goodId]: n }));
-                            }}
-                            className="w-16 rounded-lg border border-slate-600 bg-slate-800 px-2 py-1 text-right text-slate-200"
-                          />
-                          <button
-                            onClick={() => onSellPlanetGoods(r.goodId, qty)}
-                            className="rounded-lg bg-emerald-700 px-2.5 py-1 font-bold text-white hover:bg-emerald-600"
-                          >
-                            卖出（+{getPlanetGoodSellRevenue(r.unitPrice, qty).toLocaleString()}）
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </>
-              )}
-            </div>
           </div>
         )
+      )}
+
+      {/* 星工出口（阶段5B2）：只卖星工 SP 制品；门禁 / 行情 / 预览价 / 到账全部读 lib/starTech/sell.ts（与 useTrade 结算同源） */}
+      {activeTab === 'star-export' && (
+        <StarExportPanel state={starSellState} onSell={onSellStarProduct} />
       )}
 
       {/* 探索 */}

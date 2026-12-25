@@ -12,6 +12,7 @@ import type {
   ShipCardId,
 } from './battle';
 import type { MiningState, PlanetGoodId } from './mining';
+import type { StarIndustryState } from './starTech';
 
 export interface Faction {
   id: string;
@@ -496,6 +497,10 @@ export interface GameState {
    *  口径见 `docs/04-星产与开采.md` §十六（方案甲 · 库存上限模型：无枯竭、无恢复）。
    *  旧档兜底 = `createInitialMiningState()`（全部未占有、库存全 0，见 lib/save.stateFromSave）。 */
   mining: MiningState;
+  // ===== 星工制造（saveVersion 12，M1 数据地基）=====
+  /** 特材/制品库存、制品行情、产线状态与图谱（跨所有星工建筑共享）。
+   *  旧档兜底 = `lib/starTech/state.createInitialStarIndustryState()`（见 lib/save.stateFromSave）。 */
+  starIndustry: StarIndustryState;
   // ===== 星产与开采（M1-B）：两个**运行期**字段，与 bountyBattleId 同一条规矩（不进存档）=====
   /** 当前这场战斗在打哪个矿点（null / 缺省 = 不是矿区战） */
   miningBattleId?: string | null;
@@ -542,8 +547,6 @@ export type GameAction =
   | { type: 'START_MINING_RESCUE'; nodeId: string; fleetId: string }
   /** 每回合推进（产出 / 宽限 / 停产 / 占点抵达 / 清剿计时）；由 useTurn 派发 */
   | { type: 'TICK_MINING' }
-  /** 卖星产（数量与上限都读 mining.goods） */
-  | { type: 'SELL_PLANET_GOODS'; goodId: PlanetGoodId; quantity: number }
   | { type: 'TICK_BATTLE_STATE' }
   // 掠夺循环（V1.5 §10.2）：触发时登记倒计时与掠夺队支数；掠夺成功时按实扣值结算资源损失。
   //   · START_RAID / ARRIVE_RAID / APPLY_RAID_LOOT 的派发方只有 useTurn（每回合编排），UI 不直接派发；
@@ -598,4 +601,6 @@ export type SaveData = Pick<
   | 'bounties' | 'lairClearedTurn'
   // 星产与开采（v10 新增）：库存 + 矿点状态
   | 'mining'
+  // 星工制造（v12 新增）：特材/制品/行情/产线/图谱
+  | 'starIndustry'
 > & { saveVersion: number };

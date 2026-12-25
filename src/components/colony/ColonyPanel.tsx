@@ -1,6 +1,7 @@
 import { useState, useMemo, useCallback, memo } from 'react';
 import type { Mothership } from '@/types/game';
-import type { PlanetDef } from '@/types/colony';
+import type { PlanetDef, ResearchTech } from '@/types/colony';
+import type { StarIndustryState, StarItemCost, StarTechPhase } from '@/types/starTech';
 import { getBuildableBuildings, getBuildingDef, getBuildingEffect } from '@/data/colony/buildings';
 import { getPlanetById } from '@/data/colony/planets';
 import { getGalaxyNode } from '@/data/galaxy/nodes';
@@ -18,7 +19,7 @@ import { getEffectiveMaxCount, getEffectiveMaxPop, getBuildingCostProfile, getRe
 import { starUpkeepView, getBuildingArtSrc } from '@/lib/colony/starBuildings';
 import { getPlanetGoodName } from '@/data/planetGoods';
 import { MATERIAL_NAME_MAP } from '@/data/materialNames';
-import { canAfford, firstMissing, formatCost } from '@/lib/turn/resourceCost';
+import { canAffordStarItems, firstMissingStarItems, formatStarItemCost, getStarItemNeeds, getStarRecipeName } from '@/lib/starTech/inventory';
 import { UNLOCK_COST } from '@/hooks/colony/useColonyBase';
 import { EXPEDITION_UNLOCK_COUNT } from '@/data/colony/expeditions';
 import { getThumbPath } from '@/lib/assetThumb';
@@ -27,6 +28,7 @@ import WonderPanel from './WonderPanel';
 import ExpeditionPanel from './ExpeditionPanel';
 import GalleryPanel from './GalleryPanel';
 import FeedbackMessage from '../FeedbackMessage';
+import StarArt from '../starTech/StarArt';
 
 // ==================== 辅助函数 ====================
 
@@ -101,10 +103,53 @@ const CAT_COLORS: Record<string, string> = {
   alloy: 'bg-slate-700/50 text-slate-300', stardust: 'bg-purple-900/30 text-purple-400',
   trade: 'bg-yellow-900/30 text-yellow-400', material: 'bg-amber-900/30 text-amber-400',
   functional: 'bg-cyan-900/30 text-cyan-400', shipyard: 'bg-teal-900/30 text-teal-300',
+  starTech: 'bg-cyan-900/40 text-cyan-200',
 };
 const CAT_LABELS: Record<string, string> = {
   housing: '居住', food: '食物', alloy: '合金', stardust: '星尘', trade: '贸易', material: '原料', functional: '功能', shipyard: '船坞', power: '电能',
+  starTech: '深空制造',
 };
+
+// 星工科技阶段徽章（材料基座紫 / 集成总则青 / 中心建设金 / 尖端攻关玫红）
+const STAR_PHASE_BADGE: Record<StarTechPhase, string> = {
+  材料基座: 'bg-violet-900/30 text-violet-300 border-violet-700/40',
+  集成总则: 'bg-cyan-900/30 text-cyan-300 border-cyan-700/40',
+  中心建设: 'bg-amber-900/30 text-amber-300 border-amber-700/40',
+  尖端攻关: 'bg-fuchsia-900/30 text-fuchsia-300 border-fuchsia-700/40',
+};
+
+function StarPhaseBadge({ phase }: { phase: StarTechPhase }) {
+  return (
+    <span className={`text-xs px-1.5 py-0.5 rounded border ${STAR_PHASE_BADGE[phase] || 'bg-slate-800 text-slate-300 border-slate-600'}`}>
+      {phase}
+    </span>
+  );
+}
+
+/** 星工样件 / 星工实物的「现有/需要」逐项展示（唯一读取 = lib/starTech/inventory.getStarItemNeeds；空成本不渲染）。 */
+function StarItemNeedList({ industry, cost, label }: { industry: StarIndustryState; cost?: StarItemCost; label: string }) {
+  const rows = getStarItemNeeds(industry, cost ?? {});
+  if (rows.length === 0) return null;
+  return (
+    <>
+      <span className="text-xs text-slate-500 self-center">{label}</span>
+      {rows.map((row) => (
+        <span key={row.id} className={row.missing > 0 ? 'text-red-400' : 'text-cyan-300'}>
+          {row.id} {getStarRecipeName(row.id)} {row.have}/{row.need}{row.missing > 0 ? ' (不足)' : ' ✓'}
+        </span>
+      ))}
+    </>
+  );
+}
+
+/** 星工建筑还没有真实美术：统一用 StarArt 占位，并给读屏保留建筑名。 */
+function StarBuildingArt({ id, name }: { id: string; name: string }) {
+  return (
+    <span role="img" aria-label={`${name}（星工建筑占位）`} className="flex-shrink-0">
+      <StarArt kind="building" id={id} />
+    </span>
+  );
+}
 
 // ==================== 组件 ====================
 
@@ -113,6 +158,8 @@ interface ColonyPanelProps {
   /** 星产库存（`gameState.mining.goods`）：建筑卡片的「消耗/库存/可维持」与星产成本可用性都读它，
    *  数量唯一真值仍是 `mining.goods`（本组件只读不缓存） */
   planetGoods: Record<string, number>;
+  /** 星工制造状态（`gameState.starIndustry`）：只用于电力/产出估算把在制批次耗电算进去 */
+  starIndustry: StarIndustryState;
   /** 在母舰当前停泊的殖民地星球上建立殖民地（星球类型由星图节点决定，全局一颗） */
   onFoundColony: (nodeId: string, name: string) => { success: boolean; message: string };
   onBuild: (defId: string) => { success: boolean; message: string };
@@ -138,7 +185,7 @@ interface ColonyPanelProps {
 type ColonyTab = 'overview' | 'buildings' | 'population' | 'research' | 'leaders' | 'wonders' | 'expedition' | 'gallery';
 
 function ColonyPanel(props: ColonyPanelProps) {
-  const { ship, planetGoods, onFoundColony, onBuild, onRecruitPop, onAssignPop, onStartResearch, onRecruitLeader, onUpgradeLeader, onRollAndRecruit, onCancelBuilding, onDemolishBuilding, onSelectWonder, onSubmitWonderResources, onCompleteWonder, canStartWonder, onStartExpedition, onPayExpeditionNode, onUnlockUltimate } = props;
+  const { ship, planetGoods, starIndustry, onFoundColony, onBuild, onRecruitPop, onAssignPop, onStartResearch, onRecruitLeader, onUpgradeLeader, onRollAndRecruit, onCancelBuilding, onDemolishBuilding, onSelectWonder, onSubmitWonderResources, onCompleteWonder, canStartWonder, onStartExpedition, onPayExpeditionNode, onUnlockUltimate } = props;
   const colony = ship.colony;
   const [tab, setTab] = useState<ColonyTab>('overview');
   const [message, setMessage] = useState('');
@@ -160,7 +207,7 @@ function ColonyPanel(props: ColonyPanelProps) {
     if (!colony?.techState || colony.techState.currentResearch) return [];
     const available = getAvailableTechs(colony.techState.researched);
     if (available.length > 0) {
-      return [...available].sort(() => Math.random() - 0.5).slice(0, 2).map((t) => ({ id: t.id, name: t.name, desc: t.description, cost: t.costRP, turns: getResearchTargetTurns(t.id, colony.planetType), isRepeatable: false, repeatLevel: 0, unlocksBuilding: t.unlocksBuilding, leaderCapBonus: t.leaderCapBonus, costGoods: t.costGoods, unlockShips: techUnlockText(t.id) }));
+      return [...available].sort(() => Math.random() - 0.5).slice(0, 2).map((t) => ({ id: t.id, name: t.name, desc: t.description, cost: t.costRP, turns: getResearchTargetTurns(t.id, colony.planetType), isRepeatable: false, repeatLevel: 0, unlocksBuilding: t.unlocksBuilding, leaderCapBonus: t.leaderCapBonus, costGoods: t.costGoods, costStarItems: t.costStarItems, starPhase: t.starPhase, unlockShips: techUnlockText(t.id) }));
     }
     // 全部研究完：显示循环科技
     const levels = colony.techState.repeatableLevels || {};
@@ -327,7 +374,7 @@ function ColonyPanel(props: ColonyPanelProps) {
           </div>
           {/* 电能状态 */}
           {(() => {
-            const power = computeColonyPower(colony, { relics: ship.relics, permaBonuses: ship.galaxy?.permaBonuses || [] });
+            const power = computeColonyPower(colony, { relics: ship.relics, permaBonuses: ship.galaxy?.permaBonuses || [], starIndustry });
             const netPwr = (colony.energy ?? 0);
             const hasL22Lv3 = hasBlackoutImmunity(colony);
             return (
@@ -387,7 +434,7 @@ function ColonyPanel(props: ColonyPanelProps) {
           })()}
           {/* 产出汇总（统一走 economy 模块估算） */}
           {(liveBuildings.length > 0 || (colony.leaders?.length || 0) > 0) && (() => {
-            const eco = computeColonyEconomy(colony, { relics: ship.relics, permaBonuses: ship.galaxy?.permaBonuses || [] });
+            const eco = computeColonyEconomy(colony, { relics: ship.relics, permaBonuses: ship.galaxy?.permaBonuses || [], starIndustry });
             const MAT_CN: Record<string, string> = MATERIAL_NAME_MAP;
             const OUT_LABEL: Record<string, string> = { food:'食物', alloy:'合金', stardust:'星尘', gold:'金币', research:'科研' };
             const bonusLines: { label: string; value: number; detail: string }[] = [];
@@ -505,7 +552,7 @@ function ColonyPanel(props: ColonyPanelProps) {
       {/* ===== 建筑 ===== */}
       {tab === 'buildings' && (() => {
         // 每回合产出（统一走 economy 模块估算，金币取区间中值）
-        const liveEco = computeColonyEconomy(colony, { relics: ship.relics, permaBonuses: ship.galaxy?.permaBonuses || [] });
+        const liveEco = computeColonyEconomy(colony, { relics: ship.relics, permaBonuses: ship.galaxy?.permaBonuses || [], starIndustry });
         const ecoByUid = new Map(liveEco.buildings.map((e) => [e.uid, e]));
         // 船坞入驻状态（唯一真值 dockStaffStatuses，按 uid 取；非船坞建筑查不到 = undefined）
         const dockStaffByUid = new Map(dockStaffStatuses(colony).map((s) => [s.uid, s]));
@@ -543,12 +590,16 @@ function ColonyPanel(props: ColonyPanelProps) {
           const upkeep = starUpkeepView(colony, planetGoods, def.id);
           return (
             <div key={inst.uid} className="bg-slate-900/60 border border-green-700/40 rounded-lg p-3 mb-2 flex justify-between items-center gap-3">
-              <img
-                src={getThumbPath(getBuildingArtSrc(def.id))}
-                alt={def.name}
-                onError={(e) => { (e.target as HTMLImageElement).style.display='none'; }}
-                className="w-[60px] h-[60px] md:w-[80px] md:h-[80px] rounded-lg object-cover border border-slate-700 flex-shrink-0"
-              />
+              {def.category === 'starTech' ? (
+                <StarBuildingArt id={def.id} name={def.name} />
+              ) : (
+                <img
+                  src={getThumbPath(getBuildingArtSrc(def.id))}
+                  alt={def.name}
+                  onError={(e) => { (e.target as HTMLImageElement).style.display='none'; }}
+                  className="w-[60px] h-[60px] md:w-[80px] md:h-[80px] rounded-lg object-cover border border-slate-700 flex-shrink-0"
+                />
+              )}
               <div className="flex-1 min-w-0">
                 {catTag}
                 <span className="text-sm text-green-300 font-bold">{def.name}{num ? <span className="text-slate-500 ml-1">{num}</span> : ''}</span>
@@ -581,7 +632,7 @@ function ColonyPanel(props: ColonyPanelProps) {
           <div>
             <h4 className="text-sm font-bold text-cyan-400 mb-2">建造新建筑</h4>
             <div className="flex flex-wrap gap-1 mb-3">
-              {['housing','food','alloy','stardust','trade','material','functional','shipyard','power'].map((cat) => (
+              {['housing','food','alloy','stardust','trade','material','functional','shipyard','power','starTech'].map((cat) => (
                 <button key={cat} onClick={() => setBuildCatFilter(cat)}
                   className={`px-2.5 py-1 rounded-lg text-sm font-bold transition-colors ${buildCatFilter === cat ? 'bg-cyan-600 text-white' : 'bg-slate-700/80 text-slate-400 hover:bg-slate-600'}`}>
                   {cat === 'all' ? '全部' : (CAT_LABELS[cat] || cat)}
@@ -593,14 +644,20 @@ function ColonyPanel(props: ColonyPanelProps) {
               const effMaxCount = getEffectiveMaxCount(def, colony);
               const limited = !!(effMaxCount && count >= effMaxCount);
               const cost = getBuildingCostProfile(def, colony);
+              // 星工实物固定整件（cost.starItems 不乘 costMult）；空成本时 firstMissingStarItems 返回 null
+              const missingStar = firstMissingStarItems(starIndustry, cost.starItems);
               return (
                 <div key={def.id} className={`bg-slate-900/60 border rounded-lg p-3 mb-2 flex gap-3 ${limited ? 'opacity-50 border-slate-800' : 'border-slate-700'}`}>
-                  <img
-                    src={getBuildingArtSrc(def.id)}
-                    alt={def.name}
-                    onError={(e) => { (e.target as HTMLImageElement).style.display='none'; }}
-                    className="w-[80px] h-[80px] md:w-[250px] md:h-[250px] rounded-lg object-cover border border-slate-700 flex-shrink-0"
-                  />
+                  {def.category === 'starTech' ? (
+                    <StarBuildingArt id={def.id} name={def.name} />
+                  ) : (
+                    <img
+                      src={getBuildingArtSrc(def.id)}
+                      alt={def.name}
+                      onError={(e) => { (e.target as HTMLImageElement).style.display='none'; }}
+                      className="w-[80px] h-[80px] md:w-[250px] md:h-[250px] rounded-lg object-cover border border-slate-700 flex-shrink-0"
+                    />
+                  )}
                   <div className="flex-1 min-w-0">
                     <div className="flex justify-between items-start mb-2">
                       <div>
@@ -609,9 +666,10 @@ function ColonyPanel(props: ColonyPanelProps) {
                         <span className="text-sm text-cyan-400 ml-2">{getBuildingEffect(def)}</span>
                       </div>
                       <button onClick={() => { const r = onBuild(def.id); showMsg(r.message, r.success ? 'success' : 'error'); }}
-                        disabled={limited}
+                        disabled={limited || !!missingStar}
+                        title={limited ? '已达上限' : (missingStar ?? undefined)}
                         className="px-3 py-1.5 bg-cyan-700 hover:bg-cyan-600 disabled:bg-slate-700 disabled:text-slate-500 rounded text-sm font-bold text-white">
-                        {limited ? '已达上限' : '建造'}
+                        {limited ? '已达上限' : missingStar ? '星工实物不足' : '建造'}
                       </button>
                     </div>
                     <p className="text-sm text-slate-500 mb-1">{def.description}</p>
@@ -646,6 +704,8 @@ function ColonyPanel(props: ColonyPanelProps) {
                         </span>
                       );
                     })}
+                    {/* 星工实物（B45~B54）：固定整件，不参与星球/领袖造价倍率 */}
+                    <StarItemNeedList industry={starIndustry} cost={cost.starItems} label="星工实物 · 固定整件，不参与折扣" />
                     {/* 工期只显示最终值：唯一真值 costs.getBuildingTurns 已含星球修正与育幼温室（B40）减免，
                         拆开写 (def.buildTurns+delta) 在 B40 生效时会与实际不符 */}
                     <span className="text-slate-600">| {cost.turns}回合</span>
@@ -697,7 +757,7 @@ function ColonyPanel(props: ColonyPanelProps) {
             {/* 类型筛选标签（可点击，角标为类型数） */}
             {liveBuildings.length > 0 && (
               <div className="flex flex-wrap gap-1 mb-3">
-                {['housing','food','alloy','stardust','trade','material','functional','shipyard','power'].map((cat) => (
+                {['housing','food','alloy','stardust','trade','material','functional','shipyard','power','starTech'].map((cat) => (
                   <button key={cat} onClick={() => setLiveBuildFilter(cat)}
                     className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors ${liveBuildFilter === cat ? 'bg-green-600 text-white' : 'bg-slate-700/80 text-slate-400 hover:bg-slate-600'}`}>
                     {CAT_LABELS[cat] || cat}
@@ -737,12 +797,16 @@ function ColonyPanel(props: ColonyPanelProps) {
                 return (
                   <div key={defId} className="mb-2">
                     <div className="bg-slate-900/60 border border-green-700/40 rounded-lg p-3 flex justify-between items-center gap-3">
-                      <img
-                        src={getThumbPath(getBuildingArtSrc(def.id))}
-                        alt={def.name}
-                        onError={(e) => { (e.target as HTMLImageElement).style.display='none'; }}
-                        className="w-[60px] h-[60px] md:w-[80px] md:h-[80px] rounded-lg object-cover border border-slate-700 flex-shrink-0"
-                      />
+                      {def.category === 'starTech' ? (
+                        <StarBuildingArt id={def.id} name={def.name} />
+                      ) : (
+                        <img
+                          src={getThumbPath(getBuildingArtSrc(def.id))}
+                          alt={def.name}
+                          onError={(e) => { (e.target as HTMLImageElement).style.display='none'; }}
+                          className="w-[60px] h-[60px] md:w-[80px] md:h-[80px] rounded-lg object-cover border border-slate-700 flex-shrink-0"
+                        />
+                      )}
                       <div className="flex-1 min-w-0">
                         <span className={`text-xs ${CAT_COLORS[def.category] || 'bg-slate-600 text-white'} px-1.5 py-0.5 rounded mr-1`}>{CAT_LABELS[def.category] || def.category}</span>
                         <span className="text-sm text-green-300 font-bold">{def.name}</span>
@@ -790,7 +854,7 @@ function ColonyPanel(props: ColonyPanelProps) {
             <p className="text-sm text-slate-400 mb-2">空闲人口: <span className="text-cyan-400 font-bold">{colony.population.available}</span></p>
             {/* 分类过滤 */}
             <div className="flex flex-wrap gap-1 mb-3">
-              {['all','housing','food','alloy','stardust','trade','material','functional','shipyard','power'].map((cat) => (
+              {['all','housing','food','alloy','stardust','trade','material','functional','shipyard','power','starTech'].map((cat) => (
                 <button key={cat} onClick={() => setPopCatFilter(cat)}
                   className={`px-2.5 py-1 rounded-lg text-sm font-bold transition-colors ${popCatFilter === cat ? 'bg-cyan-600 text-white' : 'bg-slate-700/80 text-slate-400 hover:bg-slate-600'}`}>
                   {cat === 'all' ? '全部' : (CAT_LABELS[cat] || cat)}
@@ -846,12 +910,18 @@ function ColonyPanel(props: ColonyPanelProps) {
               const isRp = ct && 'costIncrement' in ct;
               // 战舰科技（T28–T36）「解锁哪些舰船」：从卡牌数据派生（唯一真值 lib/battle/techUnlocks）
               const unlockShips = isRp ? null : techUnlockText(tid);
+              const starTech = isRp ? undefined : (ct as ResearchTech | undefined);
+              const starPhase = starTech?.starPhase;
+              // 样件已在开始研究时一次性扣除，这里不再拿当前库存做「不足」判断
+              const starCostText = formatStarItemCost(starTech?.costStarItems);
               return (
                 <div className={`rounded-lg p-3 ${isRp ? 'bg-pink-900/20 border border-pink-700/40' : 'bg-yellow-900/20 border border-yellow-700/40'}`}>
-                  <p className={`text-sm font-bold ${isRp ? 'text-pink-400' : 'text-yellow-400'}`}>
-                    {isRp ? '🔄 ' : ''}研究中: {ct?.name}
+                  <p className={`text-sm font-bold flex flex-wrap items-center gap-2 ${isRp ? 'text-pink-400' : 'text-yellow-400'}`}>
+                    <span>{isRp ? '🔄 ' : ''}研究中: {ct?.name}</span>
+                    {starPhase && <StarPhaseBadge phase={starPhase} />}
                   </p>
                   <p className="text-sm text-slate-400">{isRp ? (ct as any).description : (ct as any)?.description}</p>
+                  {starCostText && <p className="text-xs text-slate-400 mt-1">星工样件（启动时已投入，不退还）：{starCostText}</p>}
                   <p className={`text-sm mt-1 ${isRp ? 'text-pink-400' : 'text-yellow-400'}`}>进度: {colony.techState.currentProgress}/{getResearchTargetTurns(tid, colony.planetType)} 回合</p>
                   {!isRp && (ct as any)?.unlocksBuilding && (() => {
                     const bd = getBuildingDef((ct as any).unlocksBuilding);
@@ -869,19 +939,26 @@ function ColonyPanel(props: ColonyPanelProps) {
               {researchOptions.length === 0 && !colony.techState.currentResearch && (
                 <p className="text-sm text-slate-500 text-center py-4">所有科技已研究完毕，没有可用科技。</p>
               )}
-              {researchOptions.map((tech: any) => (
+              {researchOptions.map((tech: any) => {
+                const missingStar = firstMissingStarItems(starIndustry, tech.costStarItems ?? {});
+                return (
                 <div key={tech.id} className={`bg-slate-900/60 border rounded-lg p-4 flex gap-4 ${colony.techState!.researchPoints >= tech.cost ? (tech.isRepeatable ? 'border-pink-700/40' : 'border-purple-700/40') : 'border-slate-800 opacity-50'}`}>
-                  <img
-                    src={`/techs/${tech.id}.webp`}
-                    alt={tech.name}
-                    onError={(e) => { (e.target as HTMLImageElement).style.display='none'; }}
-                    className="w-[200px] h-[200px] rounded-lg object-cover border border-slate-700 flex-shrink-0"
-                  />
+                  {tech.starPhase ? (
+                    <StarArt kind="tech" id={tech.id} tier={tech.starPhase === '尖端攻关' ? 3 : tech.starPhase === '中心建设' ? 2 : 1} />
+                  ) : (
+                    <img
+                      src={`/techs/${tech.id}.webp`}
+                      alt={tech.name}
+                      onError={(e) => { (e.target as HTMLImageElement).style.display='none'; }}
+                      className="w-[200px] h-[200px] rounded-lg object-cover border border-slate-700 flex-shrink-0"
+                    />
+                  )}
                   <div className="flex-1 min-w-0 flex flex-col justify-between">
                     <div>
-                      <div className="flex items-center gap-2 mb-2">
+                      <div className="flex flex-wrap items-center gap-2 mb-2">
                         <span className={`text-base font-bold ${tech.isRepeatable ? 'text-pink-300' : 'text-purple-300'}`}>{tech.name}</span>
                         {tech.isRepeatable && <span className="text-xs px-1.5 py-0.5 rounded bg-pink-900/30 text-pink-400 border border-pink-700/30">循环</span>}
+                        {tech.starPhase && <StarPhaseBadge phase={tech.starPhase} />}
                         <span className="text-sm text-slate-500">{tech.turns}回合 · {tech.cost}点</span>
                         {/* 星产消耗（星产科技 T37~T46）：不足标红并在同一行说明（用户裁定「一起显示」）
                             ⚠ `tech` 是 any（研究选项混了循环科技），Object.entries 的 T 会被推成 unknown
@@ -896,6 +973,7 @@ function ColonyPanel(props: ColonyPanelProps) {
                             </span>
                           );
                         })}
+                        <StarItemNeedList industry={starIndustry} cost={tech.costStarItems} label="星工样件" />
                       </div>
                       <p className="text-sm text-slate-400 mb-2 leading-relaxed">{tech.desc}</p>
                       {tech.unlocksBuilding && (() => {
@@ -907,7 +985,8 @@ function ColonyPanel(props: ColonyPanelProps) {
                     </div>
                     <div className="flex justify-end mt-2">
                       <button onClick={() => { const r = onStartResearch(tech.id); showMsg(r.message, r.success ? 'success' : 'error'); }}
-                        disabled={colony.techState!.researchPoints < tech.cost}
+                        disabled={colony.techState!.researchPoints < tech.cost || !!missingStar}
+                        title={missingStar ?? (colony.techState!.researchPoints < tech.cost ? '科研点数不足' : undefined)}
                         className={`px-4 py-2 rounded text-sm font-bold text-white transition-colors ${
                           tech.isRepeatable
                             ? 'bg-pink-700 hover:bg-pink-600 disabled:bg-slate-700'
@@ -916,7 +995,8 @@ function ColonyPanel(props: ColonyPanelProps) {
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
               </div>
             </div>
           )}
@@ -1088,17 +1168,19 @@ function ColonyPanel(props: ColonyPanelProps) {
                           <span className="text-sm text-slate-600 ml-2">- {skillText}{parts.length>0?' | '+parts.join(' | '):''}{ultimateUnlocked && ld.ultimateSkill ? ` | ${ld.ultimateSkill.description}` : ''}</span>
                         </div>
                         {l.level < 3 && (() => {
-                          // 升级费用与扣减口径：data/colony/leaders.getLeaderUpgradeCost + lib/turn/resourceCost
-                          const cost = getLeaderUpgradeCost(l.level);
+                          // 升级费用按「领袖 id + 当前等级」查专属星工制品（Lv1→2 一阶 / Lv2→3 二阶 ×1）
+                          // 校验/扣减同源：lib/starTech/inventory（固定整件，不再收金币/合金/星尘）
+                          const cost = getLeaderUpgradeCost(l.id, l.level);
                           if (!cost) return null;
-                          const affordable = canAfford(ship, colony, cost);
+                          const affordable = canAffordStarItems(starIndustry, cost);
+                          const missing = firstMissingStarItems(starIndustry, cost);
                           return (
                             <button onClick={() => {
-                              if (!affordable) { showMsg(firstMissing(ship, colony, cost) || '资源不足', 'error'); return; }
+                              if (!affordable) { showMsg(missing || '星工库存不足', 'error'); return; }
                               const r = onUpgradeLeader(i); showMsg(r.message, r.success ? 'success' : 'error');
                             }} disabled={!affordable}
                               className="px-3 py-1.5 bg-yellow-700 hover:bg-yellow-600 disabled:bg-slate-700 rounded text-sm font-bold ml-2 flex-shrink-0">
-                              升级({formatCost(cost)})
+                              升级({formatStarItemCost(cost)})
                             </button>
                           );
                         })()}

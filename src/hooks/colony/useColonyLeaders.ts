@@ -1,8 +1,7 @@
 import { useCallback } from 'react';
 import type { GameState } from '@/types/game';
-import { getLeaderDef, rollLeaders, getLeaderUpgradeCost, getRecruitRollCost } from '@/data/colony/leaders';
-import { firstMissing, payCost } from '@/lib/turn/resourceCost';
-import { pushGoldLog } from '@/lib/turn/goldLog';
+import { getLeaderDef, rollLeaders, getRecruitRollCost } from '@/data/colony/leaders';
+import { applyUpgradeLeader } from '@/lib/colony/colonyActions';
 
 /** 殖民地领袖招募 / 升级 / 招募池（从 useColony 拆出） */
 export function useColonyLeaders(
@@ -30,32 +29,23 @@ export function useColonyLeaders(
     });
   }, [dispatch]);
 
-  /** 领袖升级（费用唯一真值 data/colony/leaders.getLeaderUpgradeCost；校验与扣减走 lib/turn/resourceCost） */
+  /** 领袖升级：外部先用当前 gameState 做同源预检（缺料/等级原因同步返回），
+   *  updater 内再对 prev 重验一次（状态只扣一次；失败不扣、不升）。
+   *  成本 / 校验 / 扣减都在纯函数 applyUpgradeLeader（lib/colony/colonyActions），
+   *  费用来源 = getLeaderUpgradeCost(leaderId, level) 的专属星工制品（lib/starTech/inventory 判足/扣减）。 */
   const upgradeLeader = useCallback((leaderIndex: number): { success: boolean; message: string } => {
-    const ship = gameState.ships[0];
-    const col = ship?.colony;
-    if (!col || col.phase !== 'active') return { success: false, message: '殖民地未激活' };
-    const li = col.leaders[leaderIndex];
-    if (!li) return { success: false, message: '领袖不存在' };
-    const cost = getLeaderUpgradeCost(li.level);
-    if (!cost) return { success: false, message: '已达最高等级' };
-    const missing = firstMissing(ship, col, cost);
-    if (missing) return { success: false, message: missing };
+    const preview = applyUpgradeLeader(gameState, leaderIndex);
+    if (!preview.result.success) return preview.result;
+    let result = preview.result;
     dispatch({
       type: 'FUNCTIONAL_UPDATE',
       updater: (prev) => {
-        const ships = [...prev.ships];
-        const s = { ...ships[0], colony: { ...ships[0].colony! } };
-        payCost(s, s.colony, cost);
-        // 金币支付记入金币日志（与其它扣款口径一致）
-        if (cost.gold) {
-          pushGoldLog(s, prev.turn, -cost.gold, `领袖「${li.name}」升级至 Lv${li.level + 1}`);
-        }
-        s.colony!.leaders = s.colony!.leaders.map((l, i) => i === leaderIndex ? { ...l, level: l.level + 1 } : l);
-        ships[0] = s; return { ...prev, ships };
+        const applied = applyUpgradeLeader(prev, leaderIndex);
+        result = applied.result;
+        return applied.state;
       },
     });
-    return { success: true, message: `「${li.name}」升至Lv${li.level+1}` };
+    return result;
   }, [dispatch, gameState]);
 
   /** 领袖招募：扣星尘+生成选项存入 colony.recruitPool */

@@ -202,7 +202,12 @@ export function getNextTurnHints(state: GameState, ctx: NextTurnHintContext = {}
 
   // A3 断电（电力算式与结算同源）
   if (colony && colony.phase === 'active') {
-    const net = computeColonyPower(colony, { relics: ship.relics, permaBonuses: ship.galaxy?.permaBonuses || [] }).net;
+    const net = computeColonyPower(colony, {
+      relics: ship.relics,
+      permaBonuses: ship.galaxy?.permaBonuses || [],
+      // 星工在制批次也耗电：预告必须与结算同一口径，否则会"预告说不断电、实际冻结"。
+      starIndustry: state.starIndustry,
+    }).net;
     const projected = projectColonyEnergy(colony.energy ?? 0, net);
     if (projected < 0) {
       const permGuard = getPermaBonusValue(ship.galaxy?.permaBonuses, 'blackoutGuardTurns');

@@ -1,0 +1,108 @@
+import { memo } from 'react';
+import type { StarTier } from '@/types/starTech';
+
+export type StarArtKind = 'building' | 'product' | 'input' | 'warehouse' | 'codex' | 'hero' | 'tech';
+
+interface StarArtProps {
+  kind: StarArtKind;
+  /** 占位块上的编号（建筑 B45 / 物品 M01、SP01 等） */
+  id: string;
+  /** 32px 投入 chip 的短码；省略时显示 id */
+  code?: string;
+  /** 阶位色：一阶青蓝、二阶紫、三阶金；建筑/原料等不传时用一阶色 */
+  tier?: StarTier;
+  /** 未解锁 / 未收录等低强调状态（不隐藏占位块） */
+  muted?: boolean;
+}
+
+/**
+ * 星工制造的统一美术占位（阶段 5A；5B1 增加科技图标位）。
+ * 全部尺寸在这里收口：建筑 96/112、产物 80/88、投入 chip 32、仓库 56/64、图谱小卡 48、主视觉 16:9、科技图标 64。
+ * 真实美术资源未到位时只显示带编号的深色斜纹占位块；缺图不得隐藏整张卡。
+ * 后续接图时可在 img 的 onError 里只隐藏 img 自身，不能把本占位块连同卡片隐藏。
+ */
+const SIZE_CLASS: Record<StarArtKind, string> = {
+  building: 'w-24 h-24 md:w-28 md:h-28',
+  product: 'w-20 h-20 md:w-[88px] md:h-[88px]',
+  input: 'w-8 h-8',
+  warehouse: 'w-14 h-14 md:w-16 md:h-16',
+  codex: 'w-12 h-12',
+  hero: 'aspect-video w-full',
+  tech: 'w-16 h-16',
+};
+
+const TIER_CLASS: Record<StarTier, { border: string; bg: string; id: string; ring: string }> = {
+  1: {
+    border: 'border-cyan-500/40',
+    bg: 'bg-cyan-950/40',
+    id: 'text-cyan-200',
+    ring: 'border-cyan-400/15',
+  },
+  2: {
+    border: 'border-violet-500/40',
+    bg: 'bg-violet-950/40',
+    id: 'text-violet-200',
+    ring: 'border-violet-400/15',
+  },
+  3: {
+    border: 'border-amber-500/40',
+    bg: 'bg-amber-950/40',
+    id: 'text-amber-200',
+    ring: 'border-amber-400/15',
+  },
+};
+
+const ROLE_LABEL: Record<StarArtKind, string> = {
+  building: '立绘位',
+  product: '产物位',
+  input: '',
+  warehouse: '物品位',
+  codex: '图标位',
+  hero: '主视觉位',
+  tech: '科技图标位',
+};
+
+const ID_CLASS: Record<StarArtKind, string> = {
+  building: 'text-xl md:text-2xl',
+  product: 'text-sm md:text-base',
+  input: 'text-[11px]',
+  warehouse: 'text-[11px] md:text-xs',
+  codex: 'text-[11px]',
+  hero: 'text-4xl md:text-6xl',
+  tech: 'text-base',
+};
+
+const STRIPE_BG = 'repeating-linear-gradient(135deg, rgba(148,163,184,0.09) 0px, rgba(148,163,184,0.09) 1px, transparent 1px, transparent 7px)';
+
+function StarArtBase({ kind, id, code, tier = 1, muted = false }: StarArtProps) {
+  const tone = TIER_CLASS[tier];
+  const role = ROLE_LABEL[kind];
+  const shown = kind === 'input' ? (code ?? id) : id;
+  const dashed = kind === 'building' || kind === 'hero' || kind === 'tech' ? 'border-dashed' : 'border-solid';
+
+  return (
+    <span
+      aria-hidden="true"
+      className={`relative flex shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border ${dashed} ${SIZE_CLASS[kind]} ${tone.border} ${tone.bg} ${muted ? 'opacity-60 saturate-50' : ''}`}
+      style={{ backgroundImage: STRIPE_BG }}
+    >
+      {kind === 'hero' && (
+        <>
+          <span className={`pointer-events-none absolute -right-10 -top-14 h-56 w-56 rounded-full border ${tone.ring}`} />
+          <span className={`pointer-events-none absolute -right-2 top-2 h-32 w-32 rounded-full border ${tone.ring}`} />
+          <span className={`pointer-events-none absolute right-6 top-10 h-12 w-12 rounded-full border ${tone.ring}`} />
+        </>
+      )}
+      <span className={`relative font-mono font-bold leading-none ${tone.id} ${ID_CLASS[kind]}`}>
+        {shown}
+      </span>
+      {role && (
+        <span className={`relative mt-1 text-[8px] leading-none tracking-wide text-slate-500 ${kind === 'warehouse' ? 'md:text-[9px]' : ''}`}>
+          {kind === 'hero' ? `${role} · 16:9` : role}
+        </span>
+      )}
+    </span>
+  );
+}
+
+export default memo(StarArtBase);
