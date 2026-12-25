@@ -160,7 +160,7 @@ export function getBuildingEffect(bd: BuildingDef): string {
     const allSame = tierCounts.every((n) => n === tierCounts[0]);
     const productText = allSame
       ? `${tierNames.join('/')}制品各 ${tierCounts[0]} 种`
-      : tiers.map((t, i) => `${tierNames[i]}制品 ${tierCounts[i]} 种`).join('、');
+      : tierNames.map((name, i) => `${name}制品 ${tierCounts[i]} 种`).join('、');
     return `星工研究院：可生产${productText}（共 ${recipes.length} 种配方）`;
   }
   // 居住类：人口上限一律读 BuildingDef.popCapBonus（唯一真值，与 calcPopCap 同源；
