@@ -1458,8 +1458,7 @@ const WORKBOOK = {
       "rp": 3600,
       "turns": 4,
       "prerequisites": [
-        "T37",
-        "T40"
+        "T18"
       ],
       "costStarItems": {},
       "unlocksRecipeIds": [
@@ -1507,7 +1506,7 @@ const WORKBOOK = {
         "M23",
         "M24"
       ],
-      "description": "把两种已合成的一阶特材作为新单元再叠合，解锁高阶特材叠合炉与9种二阶特材M16–M24。",
+      "description": "把两种已合成的一阶特材作为新单元再叠合，解锁高阶特材叠合炉与9种二阶特材。",
       "unlocksBuilding": "B46"
     },
     {
@@ -1534,7 +1533,7 @@ const WORKBOOK = {
         "SP15",
         "SP16"
       ],
-      "description": "规定从材料到系统设备的集成、封装与验收规范；统一解锁全部二阶深空科技制品SP09–SP16的配方。"
+      "description": "规定从材料到系统设备的集成、封装与验收规范；统一解锁全部二阶深空科技制品的配方。"
     },
     {
       "id": "T50",
@@ -1704,7 +1703,7 @@ const WORKBOOK = {
       "unlocksRecipeIds": [
         "SP21"
       ],
-      "description": "B47｜以全感官记忆晶片提供高保真社会样本，建立技术、人口、生态与社会结构的多路径模型，解锁SP21文明演化推演核。"
+      "description": "以全感官记忆晶片提供高保真社会样本，建立技术、人口、生态与社会结构的多路径模型，解锁文明演化推演核。"
     },
     {
       "id": "T59",
@@ -1722,7 +1721,7 @@ const WORKBOOK = {
       "unlocksRecipeIds": [
         "SP23"
       ],
-      "description": "B48｜以零点能供热核心校验高能热管理，推进恒星辐射的低温压缩与稳定输运，解锁SP23恒星光子凝聚核。"
+      "description": "以零点能供热核心校验高能热管理，推进恒星辐射的低温压缩与稳定输运，解锁恒星光子凝聚核。"
     },
     {
       "id": "T60",
@@ -1740,7 +1739,7 @@ const WORKBOOK = {
       "unlocksRecipeIds": [
         "SP19"
       ],
-      "description": "B49｜以自愈式巨构缆束验证承力、微裂纹修复与超长尺度稳定性，建立成对双向通道，解锁SP19超空间双向锚。"
+      "description": "以自愈式巨构缆束验证承力、微裂纹修复与超长尺度稳定性，建立成对双向通道，解锁超空间双向锚。"
     },
     {
       "id": "T61",
@@ -1758,7 +1757,7 @@ const WORKBOOK = {
       "unlocksRecipeIds": [
         "SP20"
       ],
-      "description": "B50｜以生物时序控制器维持折叠航程中的生命节律并校准时序，完成舱体与货物的远距投送，解锁SP20曲率折叠运输舱。"
+      "description": "以生物时序控制器维持折叠航程中的生命节律并校准时序，完成舱体与货物的远距投送，解锁曲率折叠运输舱。"
     },
     {
       "id": "T62",
@@ -1776,7 +1775,7 @@ const WORKBOOK = {
       "unlocksRecipeIds": [
         "SP22"
       ],
-      "description": "B51｜以神经再生医疗舱取得稳定的神经活动基线，把语言、情绪与感知模式转成跨物种谐振信号，解锁SP22跨物种共感矩阵。"
+      "description": "以神经再生医疗舱取得稳定的神经活动基线，把语言、情绪与感知模式转成跨物种谐振信号，解锁跨物种共感矩阵。"
     },
     {
       "id": "T63",
@@ -1794,7 +1793,7 @@ const WORKBOOK = {
       "unlocksRecipeIds": [
         "SP17"
       ],
-      "description": "B52｜以闭环生态培养球验证多营养级与水热循环，放大为可部署的生态重启核心，解锁SP17行星生态重启核。"
+      "description": "以闭环生态培养球验证多营养级与水热循环，放大为可部署的生态重启核心，解锁行星生态重启核。"
     },
     {
       "id": "T64",
@@ -1812,7 +1811,7 @@ const WORKBOOK = {
       "unlocksRecipeIds": [
         "SP18"
       ],
-      "description": "B53｜以深空引力波成像仪对遗构晶核做无损层析，归档多个文明的神经记录、语言模型与文化档案，解锁SP18上古文明记忆核。"
+      "description": "以深空引力波成像仪对遗构晶核做无损层析，归档多个文明的神经记录、语言模型与文化档案，解锁上古文明记忆核。"
     },
     {
       "id": "T65",
@@ -1830,7 +1829,7 @@ const WORKBOOK = {
       "unlocksRecipeIds": [
         "SP24"
       ],
-      "description": "B54｜以全姿态惯性补偿器校准恒星系尺度的稳定基准，用超导节点与遗构核测量并微调引力分布，解锁SP24星系引力调控阵列。"
+      "description": "以全姿态惯性补偿器校准恒星系尺度的稳定基准，用超导节点与遗构核测量并微调引力分布，解锁星系引力调控阵列。"
     }
   ],
   "buildings": [
@@ -1855,7 +1854,7 @@ const WORKBOOK = {
     {
       "id": "B46",
       "name": "高阶特材叠合炉",
-      "description": "把已合成的一阶特材视作新的结构单元再叠合；九条高阶制程产出M16–M24，为深空设备提供结构、储能、光学与功能材料。",
+      "description": "把已合成的一阶特材视作新的结构单元再叠合；九条高阶制程产出二阶特材，为深空设备提供结构、储能、光学与功能材料。",
       "category": "starTech",
       "costGold": 160000,
       "costAlloy": 650,
@@ -2507,7 +2506,7 @@ const WORKBOOK = {
   }
   const t47 = ST.STAR_TECH_BY_ID.T47;
   check(Object.keys(t47.costStarItems).length === 0 && eq(t47.costStarItems, {}), 'T47 costStarItems 为空（无额外星工消耗）');
-  check(t47.rp === 3600 && t47.turns === 4 && eq(t47.prerequisites, ['T37', 'T40']), 'T47 = 3,600 RP / 4 回合 / 前置 T37、T40');
+  check(t47.rp === 3600 && t47.turns === 4 && eq(t47.prerequisites, ['T18']), 'T47 = 3,600 RP / 4 回合 / 前置 T18（用户 2026-12-25 改）');
   check(t47.unlocksBuilding === 'B45' && eq(t47.unlocksRecipeIds, idRange('M', 1, 15)), 'T47 解锁 B45 与 M01–M15 全部 15 个一阶特材配方');
   const t48 = ST.STAR_TECH_BY_ID.T48;
   check(eq(t48.costStarItems, { M01: 2, M15: 1 }), 'T48 样件 = M01×2、M15×1');
@@ -2870,10 +2869,13 @@ const WORKBOOK = {
   check(INV.canAffordStarItems(inv0, {}) === true && INV.canAffordStarItems(inv0, { M01: 0 }) === true, '空成本 / need=0 → 可负担');
 
   const reason10 = INV.firstMissingStarItems(inv0, { M10: 1 });
-  check(reason10 === '星工库存不足：光芯树脂（M10）不足（现有 0，需要 1）', '缺料原因口吻（物品名 + id + 现有/需要）', String(reason10));
+  check(reason10 === '星工库存不足：光芯树脂（一阶星工特材）不足（现有 0，需要 1）'
+    && !reason10.includes('M10'), '缺料原因口吻（物品名 + 阶位 + 现有/需要，不含内部编号）', String(reason10));
   check(INV.firstMissingStarItems(inv0, { M01: 3 }) === null, '足量 → firstMissingStarItems 为 null');
   const multiReason = INV.firstMissingStarItems(inv0, { SP01: 5, M10: 1, M01: 5 });
-  check(multiReason && /星纹碳金（M01）/.test(multiReason) && !/SP01/.test(multiReason), '多缺料时 firstMissingStarItems 固定报 M→SP 顺序的第一个（M01）', String(multiReason));
+  check(multiReason && /星纹碳金（一阶星工特材）/.test(multiReason)
+    && !multiReason.includes('M01') && !multiReason.includes('SP01'),
+  '多缺料时 firstMissingStarItems 固定报 M→SP 顺序的第一个（M01），文案不含编号', String(multiReason));
 
   const decSource = {
     ...S.createInitialStarIndustryState(),
@@ -2902,7 +2904,8 @@ const WORKBOOK = {
 
   let decErr = null;
   try { INV.deductStarItems(decSource, { M01: 2, SP03: 999 }); } catch (e) { decErr = e; }
-  check(decErr instanceof Error && /星工库存不足/.test(decErr.message) && /SP03/.test(decErr.message), '不足时 deductStarItems 抛中文错误（不静默负数）', decErr && decErr.message);
+  check(decErr instanceof Error && /星工库存不足/.test(decErr.message) && /一阶星工制品/.test(decErr.message)
+    && !decErr.message.includes('SP03'), '不足时 deductStarItems 抛中文错误（不静默负数、不含内部编号）', decErr && decErr.message);
   check(J(decSource) === decBefore && decSource.materials.M01 === 3 && decSource.products.SP03 === 2, '不足抛错后入参一字节未改（整单原子，不存在扣一半）');
 
   const added = INV.addStarItem(decSource, 'M02', 4);
@@ -2945,10 +2948,12 @@ const WORKBOOK = {
   'T50–T57 → SP01–SP08；T58–T65 → 各自三阶 SP（与数据一致）');
 
   const lockM01 = GATE.getStarRecipeLockReason([], 'M01');
-  check(typeof lockM01 === 'string' && lockM01.includes('T47') && lockM01.includes('双元材料合成学'), 'getStarRecipeLockReason 含科技编号+名称', String(lockM01));
+  check(typeof lockM01 === 'string' && lockM01.includes('双元材料合成学') && !lockM01.includes('T47'),
+    'getStarRecipeLockReason 含科技名称但不含内部编号', String(lockM01));
   check(GATE.getStarRecipeLockReason(['T47'], 'M01') === null, '已解锁 → getStarRecipeLockReason 为 null');
   const lockSp21 = GATE.getStarRecipeLockReason(['T47', 'T48', 'T49', 'T50'], 'SP21');
-  check(typeof lockSp21 === 'string' && lockSp21.includes('T58') && lockSp21.includes('文明演化推演工程'), 'SP21 的未解锁原因指向 T58 文明演化推演工程', String(lockSp21));
+  check(typeof lockSp21 === 'string' && lockSp21.includes('文明演化推演工程') && !lockSp21.includes('T58'),
+    'SP21 的未解锁原因指向文明演化推演工程（无内部编号）', String(lockSp21));
   check(GATE.getStarRecipeLockReason([], 'SP99') !== null && GATE.isStarRecipeUnlocked(['T47'], 'SP99') === false, '未知配方：锁原因非空 / 解锁 false');
 
   for (const bid of buildingIds) {
@@ -2975,7 +2980,8 @@ const WORKBOOK = {
   check(GATE.getStarLineGate(baseB45, uid45, 'M01').ok === true, '足量（T47、人齐、carbon/gold_ore 足）→ 开工门 ok');
 
   const gateMissingInst = GATE.getStarLineGate(baseB45, 'no-such-uid', 'M01');
-  check(gateMissingInst.ok === false && gateMissingInst.code === 'instance-missing' && gateMissingInst.reason.includes('no-such-uid'), '实例不存在 → 拒绝（code=instance-missing，原因含 uid）', J(gateMissingInst));
+  check(gateMissingInst.ok === false && gateMissingInst.code === 'instance-missing'
+    && gateMissingInst.reason === '找不到对应的星工建筑', '实例不存在 → 拒绝（code=instance-missing，原因不含 uid）', J(gateMissingInst));
   const noShip = GATE.getStarLineGate({ ...baseB45, ships: [] }, uid45, 'M01');
   check(noShip.ok === false && noShip.code === 'instance-missing', '无殖民地/无舰船 → 实例不存在');
 
@@ -3009,8 +3015,8 @@ const WORKBOOK = {
     materials: { carbon: 10, gold_ore: 10 },
   });
   const gateLocked = GATE.getStarLineGate(noTechState, uid45, 'M01');
-  check(gateLocked.ok === false && gateLocked.code === 'tech-locked' && gateLocked.reason.includes('T47')
-    && gateLocked.reason.includes('双元材料合成学'), '科技未解锁 → 拒绝并给出科技编号+名', String(gateLocked.reason));
+  check(gateLocked.ok === false && gateLocked.code === 'tech-locked' && gateLocked.reason.includes('双元材料合成学')
+    && !gateLocked.reason.includes('T47'), '科技未解锁 → 拒绝并给出科技名（不含编号）', String(gateLocked.reason));
 
   const wrongBuilding = GATE.getStarLineGate(baseB45, uid45, 'SP01');
   check(wrongBuilding.ok === false && wrongBuilding.code === 'wrong-building' && wrongBuilding.reason.includes('不属于'), '不是本建筑的配方（B45 做 SP01）→ 拒绝', String(wrongBuilding.reason));
@@ -3026,19 +3032,21 @@ const WORKBOOK = {
   const noneRaw = makeGame({ buildings: [makeBuilding('B45', uid45)], researched: allStarTechIds });
   const gateRawFirst = GATE.getStarLineGate(noneRaw, uid45, 'M01');
   check(gateRawFirst.ok === false && gateRawFirst.code === 'missing-raw' && gateRawFirst.reason.includes('碳块')
-    && gateRawFirst.reason.includes('carbon') && !gateRawFirst.reason.includes('黄金'),
-  '多缺料按配方 inputs 顺序报第一个（M01 先报 carbon 再 gold_ore）', String(gateRawFirst.reason));
+    && !gateRawFirst.reason.includes('carbon') && !gateRawFirst.reason.includes('黄金'),
+  '多缺料按配方 inputs 顺序报第一个（M01 先报碳块再黄金，不含内部编号）', String(gateRawFirst.reason));
 
   const b46State = makeGame({ buildings: [makeBuilding('B46', uid46)], researched: allStarTechIds });
   const gateStarMat = GATE.getStarLineGate(b46State, uid46, 'M16');
   check(gateStarMat.ok === false && gateStarMat.code === 'missing-star-material' && gateStarMat.reason.includes('星纹碳金')
-    && gateStarMat.reason.includes('M01') && gateStarMat.reason.includes('现有 0') && gateStarMat.reason.includes('需要 1'),
-  '缺星工特材（M16 的 M01）→ 原因含物品名/id/现有/需要', String(gateStarMat.reason));
+    && gateStarMat.reason.includes('一阶星工特材') && !gateStarMat.reason.includes('M01')
+    && gateStarMat.reason.includes('现有 0') && gateStarMat.reason.includes('需要 1'),
+  '缺星工特材（M16 的 M01）→ 原因含物品名/阶位/现有/需要（不含编号）', String(gateStarMat.reason));
 
   const b54Sparse = makeGame({ buildings: [makeBuilding('B54', uid54)], researched: allStarTechIds });
   const gateSp09Mat = GATE.getStarLineGate(b54Sparse, uid54, 'SP09');
-  check(gateSp09Mat.ok === false && gateSp09Mat.code === 'missing-star-material' && gateSp09Mat.reason.includes('M17')
-    && !gateSp09Mat.reason.includes('磁重岩'), 'SP09 缺料按 inputs 顺序：先报星工特材 M17，不跳到后面的星产', String(gateSp09Mat.reason));
+  check(gateSp09Mat.ok === false && gateSp09Mat.code === 'missing-star-material' && gateSp09Mat.reason.includes('暗金屏蔽陶瓷')
+    && gateSp09Mat.reason.includes('二阶星工特材') && !gateSp09Mat.reason.includes('M17')
+    && !gateSp09Mat.reason.includes('磁重岩'), 'SP09 缺料按 inputs 顺序：先报星工特材暗金屏蔽陶瓷，不跳到后面的星产', String(gateSp09Mat.reason));
 
   const b54StarReady = makeGame({
     buildings: [makeBuilding('B54', uid54)],
@@ -3047,7 +3055,7 @@ const WORKBOOK = {
   });
   const gateSp09Goods = GATE.getStarLineGate(b54StarReady, uid54, 'SP09');
   check(gateSp09Goods.ok === false && gateSp09Goods.code === 'missing-planet-good' && gateSp09Goods.reason.includes('磁重岩')
-    && gateSp09Goods.reason.includes('magnet_stone') && gateSp09Goods.reason.includes('现有 0') && gateSp09Goods.reason.includes('需要 3'),
+    && !gateSp09Goods.reason.includes('magnet_stone') && gateSp09Goods.reason.includes('现有 0') && gateSp09Goods.reason.includes('需要 3'),
   '缺星产（SP09 的磁重岩）→ 原因含星产名/现有/需要', String(gateSp09Goods.reason));
 
   const b54Ready = makeGame({
@@ -3072,7 +3080,7 @@ const WORKBOOK = {
     goods: { magnet_stone: 3, salt_core: 2 },
   });
   const gateCenter = GATE.getStarLineGate(noCenterTech, uid54, 'SP09');
-  check(gateCenter.ok === false && gateCenter.code === 'tech-locked' && gateCenter.reason.includes('T57')
+  check(gateCenter.ok === false && gateCenter.code === 'tech-locked' && !gateCenter.reason.includes('T57')
     && gateCenter.reason.includes('跨维度观测工程'),
   'B54 的建筑 requiresTech T57 未满足时，即使 T49 已解锁 SP09 也拒绝（建筑科技+配方科技同时成立）', String(gateCenter.reason));
 
@@ -3185,7 +3193,8 @@ const WORKBOOK = {
   check(poorRes.ok === false && /黄金/.test(poorRes.reason) && /现有 0/.test(poorRes.reason) && /需要 1/.test(poorRes.reason), '缺料 start → 失败原因来自 gate（黄金不足）');
   check(poorRes.state === poorStart && J(poorStart) === poorBefore && !hasOwn(poorStart.starIndustry.lines, uidS), 'start 失败：原 state 同引用、无任何字节变化、不写 line');
   const noTechStart = TURN.starStartBatch(noTechState, uid45, 'M01', 'single');
-  check(noTechStart.ok === false && noTechStart.state === noTechState && /T47/.test(noTechStart.reason), '科技未解锁时 start 失败（走同一 gate）');
+  check(noTechStart.ok === false && noTechStart.state === noTechState
+    && /双元材料合成学/.test(noTechStart.reason) && !/T47/.test(noTechStart.reason), '科技未解锁时 start 失败（走同一 gate，原因只给科技名）');
   const inactiveStart = TURN.starStartBatch(inactiveState, uid45, 'M01', 'single');
   check(inactiveStart.ok === false && inactiveStart.state === inactiveState, '未建成的建筑 start 失败');
 
@@ -3946,7 +3955,7 @@ const WORKBOOK = {
   const gatePoor = withMaterials(gateBase, { carbon: 0 });
   const gatePoorRes = POWER_GATE.getStarStartGate(gatePoor, gateUid, 'M01', 'single');
   check(gatePoorRes.ok === false && gatePoorRes.code === 'precondition'
-    && /原料不足/.test(gatePoorRes.reason) && /carbon/.test(gatePoorRes.reason),
+    && /原料不足/.test(gatePoorRes.reason) && /碳块/.test(gatePoorRes.reason) && !/carbon/.test(gatePoorRes.reason),
   '缺料 → code precondition，reason 原样透传阶段 2 开工门（碳不足）');
   const gateNoStaff = withBuilding(gateBase, gateUid, { assignedPop: 0 });
   const gateNoStaffRes = POWER_GATE.getStarStartGate(gateNoStaff, gateUid, 'M01', 'single');
@@ -3959,13 +3968,14 @@ const WORKBOOK = {
     colonyExtra: { energy: 10 },
   });
   const gateNoTechRes = POWER_GATE.getStarStartGate(gateNoTech, gateUid, 'M01', 'single');
-  check(gateNoTechRes.ok === false && gateNoTechRes.code === 'precondition' && /T47/.test(gateNoTechRes.reason),
-    '科技未解锁 → code precondition（需先研究 T47）');
+  check(gateNoTechRes.ok === false && gateNoTechRes.code === 'precondition'
+    && /双元材料合成学/.test(gateNoTechRes.reason) && !/T47/.test(gateNoTechRes.reason),
+    '科技未解锁 → code precondition（只给科技名称，无内部编号）');
   const gateBusyRes = POWER_GATE.getStarStartGate(gateStarted.state, gateUid, 'M01', 'single');
   check(gateBusyRes.ok === false && gateBusyRes.code === 'precondition' && /已有在制批次/.test(gateBusyRes.reason),
     '已有在制批次 → code precondition（透传重复开工原因）');
   const gateMissingRes = POWER_GATE.getStarStartGate(gateBase, 'no-such-uid', 'M01', 'single');
-  check(gateMissingRes.ok === false && gateMissingRes.code === 'precondition' && /找不到建筑实例/.test(gateMissingRes.reason),
+  check(gateMissingRes.ok === false && gateMissingRes.code === 'precondition' && /找不到对应的星工建筑/.test(gateMissingRes.reason),
     '未知 uid → code precondition（找不到建筑实例）');
 
   const gateBoundary = withColonyPatch(gateBase, { energy: 5 });
@@ -4337,9 +4347,9 @@ const WORKBOOK = {
   'T65 适配值：12000 RP / 8 回合 / 尖端攻关 / SP09×1');
   const s4AvailNone = TECHS.getAvailableTechs([]).map((t) => t.id);
   check(!s4AvailNone.some((id) => /^T(4[7-9]|5\d|6[0-5])$/.test(id)), 'getAvailableTechs([]) 不含任何星工科技（前置未满足）');
-  const s4Avail1 = TECHS.getAvailableTechs(['T37', 'T40']).map((t) => t.id);
-  check(s4Avail1.includes('T47') && !s4Avail1.includes('T48'), 'getAvailableTechs：T37+T40 齐 → T47 出现；T48 仍被 T47/T21 前置挡住');
-  const s4Avail2 = TECHS.getAvailableTechs(['T37', 'T40', 'T47', 'T21']).map((t) => t.id);
+  const s4Avail1 = TECHS.getAvailableTechs(['T18']).map((t) => t.id);
+  check(s4Avail1.includes('T47') && !s4Avail1.includes('T48'), 'getAvailableTechs：T18 单独齐 → T47 出现；T48 仍被 T47/T21 前置挡住');
+  const s4Avail2 = TECHS.getAvailableTechs(['T18', 'T47', 'T21']).map((t) => t.id);
   check(s4Avail2.includes('T48') && !s4Avail2.includes('T49'), 'getAvailableTechs：T47+T21 齐 → T48 出现；T49 仍缺 T48（满足前置才会出现）');
   const s4Avail3 = TECHS.getAvailableTechs(['T47', 'T48']).map((t) => t.id);
   check(s4Avail3.includes('T49') && !s4Avail3.includes('T50'), 'getAvailableTechs：T47+T48 齐 → T49 集成总则出现；T50 仍缺 T49');
@@ -4393,7 +4403,7 @@ const WORKBOOK = {
   };
   const s4ResearchGame = (opts = {}) => {
     const g = s4CostGame({
-      researched: opts.researched || ['T37', 'T40', 'T21'],
+      researched: opts.researched || ['T18', 'T21'],
       industry: opts.industry || s4Ind(),
       goods: opts.goods || {},
     });
@@ -4438,7 +4448,9 @@ const WORKBOOK = {
   const r48MissingApplied = ACTIONS.applyStartResearch(r48Missing, 'T48');
   check(!r48MissingApplied.result.success && r48MissingApplied.state === r48Missing
     && r48MissingApplied.result.message === INV.firstMissingStarItems(r48Missing.starIndustry, { M01: 2, M15: 1 })
-    && /星工库存不足/.test(r48MissingApplied.result.message) && /M15/.test(r48MissingApplied.result.message),
+    && /星工库存不足/.test(r48MissingApplied.result.message)
+    && r48MissingApplied.result.message.includes('暗量子凝露（一阶星工特材）')
+    && !r48MissingApplied.result.message.includes('M15'),
   'T48 缺 M15 → 拒绝（中文原因来自 firstMissingStarItems：物品名+现有/需要）', r48MissingApplied.result.message);
   check(J(r48Missing) === r48MissingBefore
     && r48Missing.ships[0].colony.techState.researchPoints === 100000
@@ -4474,7 +4486,7 @@ const WORKBOOK = {
     && r48Done.ships[0].colony.techState.currentResearch === null
     && J(r48Done.starIndustry) === r48DoneStar,
   'T48 研究完成回合：T48 进入 researched；不再次扣星工样件（完成不扣）');
-  const r47Base = s4ResearchGame({ researched: ['T37', '40'].map((x) => 'T' + x), industry: s4Ind(), rp: 4000 });
+  const r47Base = s4ResearchGame({ researched: ['T18'], industry: s4Ind(), rp: 4000 });
   const r47Applied = ACTIONS.applyStartResearch(r47Base, 'T47');
   check(r47Applied.result.success && r47Applied.state.ships[0].colony.techState.researchPoints === 400
     && r47Applied.state.ships[0].colony.techState.currentResearch === 'T47'
@@ -4564,7 +4576,10 @@ const WORKBOOK = {
   const s4B46MissBefore = J(s4B46Miss);
   const s4B46MissApplied = ACTIONS.applyBuildColonyBuilding(s4B46Miss, 'B46');
   check(!s4B46MissApplied.result.success && s4B46MissApplied.state === s4B46Miss
-    && /星工库存不足/.test(s4B46MissApplied.result.message) && /M01/.test(s4B46MissApplied.result.message)
+    && /星工库存不足/.test(s4B46MissApplied.result.message)
+    && s4B46MissApplied.result.message.includes(INV.getStarRecipeName('M01'))
+    && s4B46MissApplied.result.message.includes(INV.getStarItemTierLabel('M01'))
+    && !s4B46MissApplied.result.message.includes('M01')
     && /现有 3，需要 4/.test(s4B46MissApplied.result.message),
   'B46 缺 M01×1 → 拒绝，中文原因含物品名 / 现有 3 / 需要 4', s4B46MissApplied.result.message);
   check(J(s4B46Miss) === s4B46MissBefore && s4B46Miss.ships[0].colony.buildings.length === 0
@@ -4576,7 +4591,9 @@ const WORKBOOK = {
   const s4B47MissBefore = J(s4B47Miss);
   const s4B47MissApplied = ACTIONS.applyBuildColonyBuilding(s4B47Miss, 'B47');
   check(!s4B47MissApplied.result.success && s4B47MissApplied.state === s4B47Miss
-    && /M18/.test(s4B47MissApplied.result.message)
+    && s4B47MissApplied.result.message.includes(INV.getStarRecipeName('M18'))
+    && s4B47MissApplied.result.message.includes(INV.getStarItemTierLabel('M18'))
+    && !s4B47MissApplied.result.message.includes('M18')
     && s4B47Miss.mining.goods.lumen_algae === 50 && s4B47Miss.starIndustry.materials.M08 === 4
     && J(s4B47Miss) === s4B47MissBefore,
   'B47 缺 M18×1（星产 lumen_algae 50 足够）→ 拒绝；金币/星产/已有星工 M08 全部不扣');
@@ -4777,13 +4794,15 @@ const WORKBOOK = {
   'L1 Lv2→3：只扣专属二阶 SP13×1；同领袖的一阶 SP03 不被误扣；金币/合金/星尘不动');
   const s4L1NoT1 = s4LeaderState('L1', 1, { SP13: 5 });
   const s4L1NoT1Up = ACTIONS.applyUpgradeLeader(s4L1NoT1, 0);
-  check(!s4L1NoT1Up.result.success && /SP03/.test(s4L1NoT1Up.result.message)
+  check(!s4L1NoT1Up.result.success && s4L1NoT1Up.result.message.includes(INV.getStarRecipeName('SP03'))
+    && s4L1NoT1Up.result.message.includes('一阶星工制品') && !s4L1NoT1Up.result.message.includes('SP03')
     && s4L1NoT1Up.state === s4L1NoT1 && s4L1NoT1.starIndustry.products.SP13 === 5
     && s4L1NoT1.ships[0].colony.leaders[0].level === 1,
   'L1 Lv1 只有二阶 SP13×5：缺一阶 SP03 → 拒绝；不升、不扣错档、SP13 原样');
   const s4L1NoT2 = s4LeaderState('L1', 2, { SP03: 5 });
   const s4L1NoT2Up = ACTIONS.applyUpgradeLeader(s4L1NoT2, 0);
-  check(!s4L1NoT2Up.result.success && /SP13/.test(s4L1NoT2Up.result.message)
+  check(!s4L1NoT2Up.result.success && s4L1NoT2Up.result.message.includes(INV.getStarRecipeName('SP13'))
+    && s4L1NoT2Up.result.message.includes('二阶星工制品') && !s4L1NoT2Up.result.message.includes('SP13')
     && s4L1NoT2Up.state === s4L1NoT2 && s4L1NoT2.starIndustry.products.SP03 === 5
     && s4L1NoT2.ships[0].colony.leaders[0].level === 2,
   'L1 Lv2 只有一阶 SP03×5：缺二阶 SP13 → 拒绝；不升、不扣一阶、SP03 原样');
@@ -4814,10 +4833,11 @@ const WORKBOOK = {
   check(s4LeaderCostIdx >= 0
     && s4LeaderPanelSrc.indexOf('canAffordStarItems(starIndustry, cost)', s4LeaderCostIdx) > s4LeaderCostIdx
     && s4LeaderPanelSrc.indexOf('firstMissingStarItems(starIndustry, cost)', s4LeaderCostIdx) > s4LeaderCostIdx
-    && s4LeaderPanelSrc.indexOf('formatStarItemCost(cost)', s4LeaderCostIdx) > s4LeaderCostIdx
+    && s4LeaderPanelSrc.indexOf('formatStarItemCostWithTier(cost)', s4LeaderCostIdx) > s4LeaderCostIdx
+    && s4LeaderPanelSrc.includes('升级（{formatStarItemCostWithTier(cost)}）')
     && !/formatCost\(cost\)/.test(s4LeaderPanelSrc)
     && !/from '@\/lib\/turn\/resourceCost'/.test(s4LeaderPanelSrc),
-  'ColonyPanel 领袖升级按钮：getLeaderUpgradeCost(l.id,l.level)、starIndustry 判足/缺料原因、formatStarItemCost 显示；旧 formatCost(cost) 与 resourceCost import 已移除');
+  'ColonyPanel 领袖升级按钮：getLeaderUpgradeCost(l.id,l.level)、starIndustry 判足/缺料原因、formatStarItemCostWithTier 显示（带一二阶星工制品指引）；旧 formatCost(cost) 与 resourceCost import 已移除');
 
   // --------------------------------------------------------------------------
   console.log('\n[24] 阶段4A · 造舰扣减 / 取消 / 拆坞作废 / 旧队列兼容');
@@ -4857,11 +4877,15 @@ const WORKBOOK = {
   const s4DockEmpty = s4Dock({ industry: s4Ind() });
   const s4H7Check = SHIPYARD.canBuild(s4DockEmpty, 'h7');
   check(!s4H7Check.ok && /星工库存不足/.test(s4H7Check.reason || '')
-    && /SP16/.test(s4H7Check.reason || '') && /现有 0，需要 1/.test(s4H7Check.reason || ''),
-  'canBuild(h7) 缺 SP16：false，原因含星工库存不足/物品名/现有 0/需要 1', s4H7Check.reason);
+    && (s4H7Check.reason || '').includes(INV.getStarRecipeName('SP16'))
+    && /二阶星工制品/.test(s4H7Check.reason || '') && !(s4H7Check.reason || '').includes('SP16')
+    && /现有 0，需要 1/.test(s4H7Check.reason || ''),
+  'canBuild(h7) 缺 SP16：false，原因含星工库存不足/物品名/二阶星工制品/现有 0/需要 1（无内部编号）', s4H7Check.reason);
   const s4H5Check = SHIPYARD.canBuild(s4DockEmpty, 'h5');
-  check(!s4H5Check.ok && /SP06/.test(s4H5Check.reason || '') && /星工库存不足/.test(s4H5Check.reason || ''),
-    'canBuild(h5) 缺 SP06：false 并点名 SP06', s4H5Check.reason);
+  check(!s4H5Check.ok && (s4H5Check.reason || '').includes(INV.getStarRecipeName('SP06'))
+    && /一阶星工制品/.test(s4H5Check.reason || '') && !(s4H5Check.reason || '').includes('SP06')
+    && /星工库存不足/.test(s4H5Check.reason || ''),
+  'canBuild(h5) 缺 SP06：false 并点名极低温相变冷却器（一阶星工制品，无编号）', s4H5Check.reason);
   const s4DockStarReady = s4Dock({ industry: s4Ind({ products: { SP16: 1, SP06: 1 } }) });
   check(SHIPYARD.canBuild(s4DockStarReady, 'h7').ok && SHIPYARD.canBuild(s4DockStarReady, 'h5').ok,
     '补上 SP16/SP06 后 canBuild(h7)/canBuild(h5) 均为 true');
@@ -4950,20 +4974,26 @@ const WORKBOOK = {
   'replenishPlan：旧资源 cost 仍为两张 buildCost 之和（原造价不变）');
   const s4PlanComp = REPL.replenishPlan(s4FleetState(['h5', 'h5'], s4Ind({ products: { SP06: 1 } })), 'f-s4');
   check(s4PlanComp.ok && eq(s4PlanComp.enqueue, ['h5']) && s4PlanComp.skipped.length === 1
-    && /SP06/.test(s4PlanComp.skipped[0].reason) && /现有 0，需要 1/.test(s4PlanComp.skipped[0].reason)
+    && s4PlanComp.skipped[0].reason.includes(INV.getStarRecipeName('SP06'))
+    && /一阶星工制品/.test(s4PlanComp.skipped[0].reason) && !s4PlanComp.skipped[0].reason.includes('SP06')
+    && /现有 0，需要 1/.test(s4PlanComp.skipped[0].reason)
     && eq(s4PlanComp.cost.starItems, { SP06: 1 }),
   'replenishPlan 星工预算投影：SP06=1 只能排第一艘 h5；第二艘 skipped 原因 SP06（现有 0，需要 1）');
   const s4PlanPartial = REPL.replenishPlan(s4FleetState(['h5', 'h7'], s4Ind({ products: { SP06: 1, SP16: 0 } })), 'f-s4');
   check(s4PlanPartial.ok && eq(s4PlanPartial.enqueue, ['h5']) && s4PlanPartial.skipped.length === 1
-    && /SP16/.test(s4PlanPartial.skipped[0].reason) && eq(s4PlanPartial.cost.starItems, { SP06: 1 }),
+    && s4PlanPartial.skipped[0].reason.includes(INV.getStarRecipeName('SP16'))
+    && /二阶星工制品/.test(s4PlanPartial.skipped[0].reason) && !s4PlanPartial.skipped[0].reason.includes('SP16')
+    && eq(s4PlanPartial.cost.starItems, { SP06: 1 }),
   'replenishPlan 尽力补：SP06 足、SP16 缺 → 只排 h5；h7 进 skipped 并给 SP16 缺料原因');
   const s4PlanAgg = REPL.replenishPlan(s4FleetState(['h5', 'g4', 'h5'], s4Ind({ products: { SP06: 2, SP01: 1 } })), 'f-s4');
   check(s4PlanAgg.ok && eq(s4PlanAgg.enqueue, ['h5', 'g4', 'h5'])
     && eq(s4PlanAgg.cost.starItems, { SP06: 2, SP01: 1 }) && s4PlanAgg.skipped.length === 0,
   'replenishPlan 多艘聚合：h5+g4+h5 → starItems SP06×2 + SP01×1（同型累计不串）');
   const s4PlanNone = REPL.replenishPlan(s4FleetState(['h7'], s4Ind()), 'f-s4');
-  check(!s4PlanNone.ok && /星工库存不足/.test(s4PlanNone.reason || '') && /SP16/.test(s4PlanNone.reason || ''),
-  'replenishPlan 星工全缺：ok:false，reason 为星工缺料原因（含 SP16）', s4PlanNone.ok ? 'ok' : s4PlanNone.reason);
+  check(!s4PlanNone.ok && /星工库存不足/.test(s4PlanNone.reason || '')
+    && (s4PlanNone.reason || '').includes(INV.getStarRecipeName('SP16'))
+    && /二阶星工制品/.test(s4PlanNone.reason || '') && !(s4PlanNone.reason || '').includes('SP16'),
+  'replenishPlan 星工全缺：ok:false，reason 为星工缺料原因（含物品名与二阶星工制品，不含编号）', s4PlanNone.ok ? 'ok' : s4PlanNone.reason);
   const s4ReplBase = s4FleetState(['h5', 'h7'], s4Ind({ products: { SP06: 1, SP16: 1 } }));
   const s4ReplPlan = REPL.replenishPlan(s4ReplBase, 'f-s4');
   const s4ReplAfter = REDUCER.gameReducer(s4ReplBase, { type: 'REPLENISH_FLEET', fleetId: 'f-s4' });
@@ -5537,9 +5567,10 @@ const WORKBOOK = {
     && (s5aHookSrc.match(/\[dispatch\]/g) || []).length === 4,
   'useStarTech 四个 action 全部 useCallback([dispatch])（逐项计数 4/4）');
   check(/已全部停机（当前批完成后生效）/.test(s5aHookSrc)
-    && /已选择配方 \$\{recipeId\}/.test(s5aHookSrc)
+    && /已选择配方「\$\{getStarRecipeName\(recipeId\)\}」/.test(s5aHookSrc)
+    && /已开始单批：「\$\{getStarRecipeName\(recipeId\)\}」/.test(s5aHookSrc)
     && /已停机（当前批完成后生效）/.test(s5aHookSrc),
-  'useStarTech 成功回执：选择配方 / 停机 / 全部停机（当前批完成后生效），失败回执取纯函数 reason');
+  'useStarTech 成功回执：选择配方/单批/连产只给中文配方名，停机 / 全部停机（当前批完成后生效），失败回执取纯函数 reason');
 
   check(/import \{ useStarTech \} from '\.\/useStarTech';/.test(gameStateSrc)
     && /const \{ starSetRecipe, starStartBatch, starStopLine, starStopAll \} = useStarTech\(dispatch\);/.test(gameStateSrc),
@@ -5689,8 +5720,8 @@ const WORKBOOK = {
     && s5aPanelSrc.includes('<option key={option.id} value={option.id} disabled={!!lockReason}>')
     && s5aPanelSrc.includes('disabled={!recipePickable}')
     && s5aPanelSrc.includes('recipeOptions.map((option) => {')
-    && s5aPanelSrc.includes('{option.id} {option.name} · {option.turns}回合'),
-  'B45/B46 多配方用原生 select（全部 option + 编号/名称/turns；锁定 option disabled；非停机或生效中整表 disabled）；八院 3 张可选配方小卡');
+    && s5aPanelSrc.includes('{option.name} · {option.turns}回合') && !s5aPanelSrc.includes('{option.id} {option.name}'),
+  'B45/B46 多配方用原生 select（全部 option + 名称/turns，不向玩家显示编号；锁定 option disabled；非停机或生效中整表 disabled）；八院 3 张可选配方小卡');
   check(s5aPanelSrc.includes('const batch = line?.batch ?? null;')
     && s5aPanelSrc.includes('const recipeId = batch?.recipeId ?? line?.recipeId ?? null;')
     && s5aPanelSrc.includes('在制中不可更换')
@@ -5759,7 +5790,7 @@ const WORKBOOK = {
   '仓库分类种类数 = 15｜9｜8｜8｜8，合计 48（数据模型 + 每个分类 tab 显示数量）');
   check(s5aPanelSrc.includes('grid grid-cols-2 gap-2 md:grid-cols-4 lg:grid-cols-5')
     && s5aPanelSrc.includes('内部核算价') && s5aPanelSrc.includes('基准收购价')
-    && s5aPanelSrc.includes('{def.turns} 回合/批 · 获取：{building.id} {building.name}')
+    && s5aPanelSrc.includes('{def.turns} 回合/批 · 获取：{building.name}') && !s5aPanelSrc.includes('{building.id} {building.name}')
     && s5aPanelSrc.includes('库存0')
     && s5aPanelSrc.includes('×{qty}')
     && s5aPanelSrc.includes('const hasStock = qty > 0;'),
@@ -5822,7 +5853,7 @@ const WORKBOOK = {
     && s5aPanelSrc.includes('const requiredTech = STAR_TECH_BY_ID[requiredTechId as StarTechId];')
     && s5aPanelSrc.includes('const building = STAR_BUILDING_BY_ID[selected.buildingId];')
     && s5aPanelSrc.includes('selected.inputs.map((input) => (')
-    && s5aPanelSrc.includes('{selected.id} ×1')
+    && s5aPanelSrc.includes('{selected.name} ×1') && !s5aPanelSrc.includes('{selected.id} ×1')
     && s5aPanelSrc.includes('制造建筑') && s5aPanelSrc.includes('解锁科技') && s5aPanelSrc.includes('配方关系')
     && s5aPanelSrc.includes('同院造物 · {building.name}'),
   '选中详情：名称/描述、解锁科技（getStarRecipeRequiredTech → STAR_TECH_BY_ID 名称）、制造建筑、inputs 名称×数量→SP×1 配方关系、同院 tier 链');
@@ -5868,6 +5899,7 @@ const WORKBOOK = {
   check(s5b1Panel.includes('getStarItemNeeds(industry, cost ?? {})')
     && s5b1Panel.includes("row.missing > 0 ? 'text-red-400' : 'text-cyan-300'")
     && s5b1Panel.includes(" {getStarRecipeName(row.id)} {row.have}/{row.need}{row.missing > 0 ? ' (不足)' : ' ✓'}")
+    && !s5b1Panel.includes('{row.id} {getStarRecipeName(row.id)}')
     && (s5b1Panel.match(/<StarItemNeedList /g) || []).length >= 2,
   '星工样件/实物逐项显示「Mxx 名称 现有/需要」：足量青绿+✓、不足红字+(不足)；空成本 rows=[] 不渲染；科研与建筑共用同一组件');
 
@@ -5902,7 +5934,7 @@ const WORKBOOK = {
     && s5b1Panel.includes('role="img" aria-label={`${name}（星工建筑占位）`} className="flex-shrink-0"')
     && s5b1Art.includes("tech: 'w-16 h-16'")
     && s5b1Art.includes("tech: '科技图标位'")
-    && s5b1Art.includes("tech: 'text-base'")
+    && s5b1Art.includes("tech: 'text-[10px]'")
     && s5b1Art.includes("kind === 'tech'"),
   '星工建筑三处图位（可建造 / 已建成单座 / 已建成分组）都用 StarArt building 占位（96/112）+ role=img/aria-label 保留名称，无破图空洞；StarArt 扩 tech 64px 占位');
 
@@ -5939,8 +5971,10 @@ const WORKBOOK = {
     && INV.getStarItemNeeds(s5b1Ind, {}).length === 0
     && INV.firstMissingStarItems(s5b1Ind, {}) === null
     && INV.firstMissingStarItems(s5b1Ind, { M01: 2 }) === null
-    && typeof s5b1Reason === 'string' && s5b1Reason.includes('现有 1，需要 4') && s5b1Reason.includes('M08'),
-  'UI 依赖的库存口径：getStarItemNeeds 固定 M→SP 顺序给现有/需要/缺少；空成本与足量成本均无门槛（不禁用）；不足返回含 M08 与「现有 1，需要 4」的原因');
+    && typeof s5b1Reason === 'string' && s5b1Reason.includes('现有 1，需要 4')
+    && s5b1Reason.includes(INV.getStarRecipeName('M08')) && s5b1Reason.includes('一阶星工特材')
+    && !s5b1Reason.includes('M08'),
+  'UI 依赖的库存口径：getStarItemNeeds 固定 M→SP 顺序给现有/需要/缺少；空成本与足量成本均无门槛（不禁用）；不足返回含物品名/阶位与「现有 1，需要 4」的原因（不含编号）');
 
   // ==========================================================================
   console.log('\n[36] 阶段5B2 · TradePanel「星工出口」接线 + 星产直销全链移除（源码 + 模型断言）');
@@ -5998,13 +6032,13 @@ const WORKBOOK = {
     && s5b2ExportSrc.includes('事件 +{breakdown.eventPercent}%')
     && s5b2ExportSrc.includes('联盟 +{breakdown.alliancePercent}%')
     && s5b2ExportSrc.includes('<StarArt kind="warehouse" id={def.id} tier={def.tier} />')
-    && s5b2ExportSrc.includes('{def.id}</span>')
+    && !s5b2ExportSrc.includes('{def.id}</span>')
     && s5b2ExportSrc.includes('{def.name}</span>')
     && s5b2ExportSrc.includes('持有 {stock}')
     && s5b2ExportSrc.includes('基准收购价')
     && s5b2ExportSrc.includes('本回合行情价')
     && s5b2ExportSrc.includes('预览单价'),
-  '每张在库制品卡：StarArt warehouse 56/64 占位 + 编号 + 中文名 + 持有 N + 基准收购价 / 本回合行情价 / 预览单价 + 卖价加成 multiplier 与三项明细');
+  '每张在库制品卡：StarArt warehouse 56/64 占位 + 中文名（不显示内部编号）+ 持有 N + 基准收购价 / 本回合行情价 / 预览单价 + 卖价加成 multiplier 与三项明细');
   check(['一阶', '二阶', '三阶'].every((label) => s5b2ExportSrc.includes(`label: '${label}'`))
     && s5b2ExportSrc.includes('TIER_BADGE[def.tier]')
     && s5b2ExportSrc.includes('text-cyan-200')
@@ -6109,6 +6143,57 @@ const WORKBOOK = {
     '出口行模型：只列库存 > 0 的 SP，按 STAR_PRODUCT_IDS 固定顺序（SP03 → SP09 → SP24，不按录入顺序）');
   check(ST.STAR_PRODUCT_IDS.filter((id) => INV.getStarItemCount(S.createInitialStarIndustryState(), id) > 0).length === 0,
     '空星工库存 → 出口无行（渲染空库引导分支）');
+
+  // --------------------------------------------------------------------------
+  console.log('\n[37] 文案可读性：T47 前置改为 T18 / 不向玩家显示内部编号 / 领袖与造舰阶位指引');
+
+  check(eq(ST.STAR_TECH_BY_ID.T47.prerequisites, ['T18'])
+    && eq(TECHS.getTechById('T47').prerequisites, ['T18']),
+  'T47 双元材料合成学的前置 = T18（旧 T37/T40 已由用户 2026-12-25 改掉）');
+  check(!TECHS.getAvailableTechs(['T37', 'T40']).map((t) => t.id).includes('T47')
+    && TECHS.getAvailableTechs(['T18']).map((t) => t.id).includes('T47'),
+  'getAvailableTechs：旧 T37+T40 不再解锁 T47；T18 单独满足后 T47 才出现');
+
+  const s5cCopySources = [...ST.STAR_MATERIALS, ...ST.STAR_PRODUCTS, ...ST.STAR_TECHS, ...ST.STAR_BUILDINGS];
+  const s5cCopyHits = [];
+  for (const def of s5cCopySources) {
+    for (const field of ['name', 'description']) {
+      const text = def[field];
+      if (typeof text === 'string' && /\b(?:T|B|M|SP)\d{2}\b/.test(text)) s5cCopyHits.push(`${def.id}.${field}`);
+    }
+  }
+  check(s5cCopyHits.length === 0,
+    '星工材料/制品/科技/建筑的全部名称与描述均不再出现 T47/B45/M01/SP07 这类内部编号', s5cCopyHits.join(', '));
+
+  check(INV.getStarItemTierLabel('M01') === '一阶星工特材'
+    && INV.getStarItemTierLabel('M16') === '二阶星工特材'
+    && INV.getStarItemTierLabel('SP01') === '一阶星工制品'
+    && INV.getStarItemTierLabel('SP09') === '二阶星工制品'
+    && INV.getStarItemTierLabel('SP17') === '三阶星工制品',
+  'getStarItemTierLabel：特材／制品按实际阶位给「一阶/二阶/三阶星工特材/制品」标签');
+  check(INV.formatStarItemCostWithTier(LEADERS.getLeaderUpgradeCost('L1', 2))
+      === `${INV.getStarRecipeName('SP13')}×1，二阶星工制品`
+    && INV.formatStarItemCostWithTier(LEADERS.getLeaderUpgradeCost('L1', 1))
+      === `${INV.getStarRecipeName('SP03')}×1，一阶星工制品`
+    && /升级（\{formatStarItemCostWithTier\(cost\)\}）/.test(s5b1Panel),
+  '领袖升级按钮带阶位指引：零点能供热核心×1，二阶星工制品 / 磁记忆自愈蒙皮×1，一阶星工制品；不用旧无阶位格式');
+  check(INV.getStarItemShortfallReason('SP16', 1, 0) === '星工库存不足：自愈式巨构缆束（二阶星工制品）不足（现有 0，需要 1）'
+    && !INV.getStarItemShortfallReason('SP16', 1, 0).includes('SP16')
+    && INV.getStarItemShortfallReason('M01', 1, 0).includes('（一阶星工特材）'),
+  '造舰等库存不足原因：物品名后括号写星工制品阶位，不暴露 SP/M 内部编号');
+
+  const s5cCodeUISpots = [
+    '{recipe.id}</span>', '{option.id} {option.name}', '{def.id}</span>',
+    '{building.id} {building.name}', '{selected.id}</span>', '{selected.id} ×1',
+    '{item.id}</span>', '{row.id} {getStarRecipeName(row.id)}',
+  ];
+  const s5cCodeUIHits = s5cCodeUISpots.filter((snippet) => (
+    s5aPanelSrc.includes(snippet) || s5b1Panel.includes(snippet) || s5b2ExportSrc.includes(snippet)
+  ));
+  check(s5cCodeUIHits.length === 0 && !s5aArtSrc.includes('code ?? id')
+    && s5aArtSrc.includes('STAR_RECIPE_BY_ID') && s5aArtSrc.includes('STAR_BUILDING_BY_ID'),
+  '星工页面（生产线/仓库/图谱/出口）与殖民面板的星工卡片已删除编号展示；美术占位改显示中文名称而非 id',
+  s5cCodeUIHits.join(', '));
 
   // ==========================================================================
   console.log('\n=== 星工制造 · 阶段 1 + 阶段 2 + 阶段 3 + 阶段 4A + 阶段 4B + 阶段 5A + 阶段 5B1 + 阶段 5B2 验收结果 ===');

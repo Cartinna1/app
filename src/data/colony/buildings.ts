@@ -154,7 +154,7 @@ export function getBuildingEffect(bd: BuildingDef): string {
     const tiers = Array.from(new Set(recipes.map((r) => r.tier))).sort((a, b) => a - b);
     const tierNames = tiers.map(tierLabel);
     if (recipes.every((r) => r.id.startsWith('M'))) {
-      return `星工材料基座：可生产 ${recipes.length} 种${tierNames.join('/')}特材配方（${recipes[0].id}–${recipes[recipes.length - 1].id}）`;
+      return `星工材料基座：可生产 ${recipes.length} 种${tierNames.join('/')}特材配方`;
     }
     const tierCounts = tiers.map((t) => recipes.filter((r) => r.tier === t).length);
     const allSame = tierCounts.every((n) => n === tierCounts[0]);

@@ -12,7 +12,7 @@ export const STAR_TECHS: StarTechDef[] = [
     phase: '材料基座',
     rp: 3600,
     turns: 4,
-    prerequisites: ['T37', 'T40'],
+    prerequisites: ['T18'],
     costStarItems: {},
     unlocksBuilding: 'B45',
     unlocksRecipeIds: ['M01', 'M02', 'M03', 'M04', 'M05', 'M06', 'M07', 'M08', 'M09', 'M10', 'M11', 'M12', 'M13', 'M14', 'M15'],
@@ -28,7 +28,7 @@ export const STAR_TECHS: StarTechDef[] = [
     costStarItems: { M01: 2, M15: 1 },
     unlocksBuilding: 'B46',
     unlocksRecipeIds: ['M16', 'M17', 'M18', 'M19', 'M20', 'M21', 'M22', 'M23', 'M24'],
-    description: '把两种已合成的一阶特材作为新单元再叠合，解锁高阶特材叠合炉与9种二阶特材M16–M24。',
+    description: '把两种已合成的一阶特材作为新单元再叠合，解锁高阶特材叠合炉与9种二阶特材。',
   },
   {
     id: 'T49',
@@ -39,7 +39,7 @@ export const STAR_TECHS: StarTechDef[] = [
     prerequisites: ['T47', 'T48'],
     costStarItems: { M16: 1, M18: 1 },
     unlocksRecipeIds: ['SP09', 'SP10', 'SP11', 'SP12', 'SP13', 'SP14', 'SP15', 'SP16'],
-    description: '规定从材料到系统设备的集成、封装与验收规范；统一解锁全部二阶深空科技制品SP09–SP16的配方。',
+    description: '规定从材料到系统设备的集成、封装与验收规范；统一解锁全部二阶深空科技制品的配方。',
   },
   {
     id: 'T50',
@@ -146,7 +146,7 @@ export const STAR_TECHS: StarTechDef[] = [
     prerequisites: ['T49', 'T50'],
     costStarItems: { SP14: 1 },
     unlocksRecipeIds: ['SP21'],
-    description: 'B47｜以全感官记忆晶片提供高保真社会样本，建立技术、人口、生态与社会结构的多路径模型，解锁SP21文明演化推演核。',
+    description: '以全感官记忆晶片提供高保真社会样本，建立技术、人口、生态与社会结构的多路径模型，解锁文明演化推演核。',
   },
   {
     id: 'T59',
@@ -157,7 +157,7 @@ export const STAR_TECHS: StarTechDef[] = [
     prerequisites: ['T49', 'T51'],
     costStarItems: { SP13: 1 },
     unlocksRecipeIds: ['SP23'],
-    description: 'B48｜以零点能供热核心校验高能热管理，推进恒星辐射的低温压缩与稳定输运，解锁SP23恒星光子凝聚核。',
+    description: '以零点能供热核心校验高能热管理，推进恒星辐射的低温压缩与稳定输运，解锁恒星光子凝聚核。',
   },
   {
     id: 'T60',
@@ -168,7 +168,7 @@ export const STAR_TECHS: StarTechDef[] = [
     prerequisites: ['T49', 'T52'],
     costStarItems: { SP16: 1 },
     unlocksRecipeIds: ['SP19'],
-    description: 'B49｜以自愈式巨构缆束验证承力、微裂纹修复与超长尺度稳定性，建立成对双向通道，解锁SP19超空间双向锚。',
+    description: '以自愈式巨构缆束验证承力、微裂纹修复与超长尺度稳定性，建立成对双向通道，解锁超空间双向锚。',
   },
   {
     id: 'T61',
@@ -179,7 +179,7 @@ export const STAR_TECHS: StarTechDef[] = [
     prerequisites: ['T49', 'T53'],
     costStarItems: { SP15: 1 },
     unlocksRecipeIds: ['SP20'],
-    description: 'B50｜以生物时序控制器维持折叠航程中的生命节律并校准时序，完成舱体与货物的远距投送，解锁SP20曲率折叠运输舱。',
+    description: '以生物时序控制器维持折叠航程中的生命节律并校准时序，完成舱体与货物的远距投送，解锁曲率折叠运输舱。',
   },
   {
     id: 'T62',
@@ -190,7 +190,7 @@ export const STAR_TECHS: StarTechDef[] = [
     prerequisites: ['T49', 'T54'],
     costStarItems: { SP10: 1 },
     unlocksRecipeIds: ['SP22'],
-    description: 'B51｜以神经再生医疗舱取得稳定的神经活动基线，把语言、情绪与感知模式转成跨物种谐振信号，解锁SP22跨物种共感矩阵。',
+    description: '以神经再生医疗舱取得稳定的神经活动基线，把语言、情绪与感知模式转成跨物种谐振信号，解锁跨物种共感矩阵。',
   },
   {
     id: 'T63',
@@ -201,7 +201,7 @@ export const STAR_TECHS: StarTechDef[] = [
     prerequisites: ['T49', 'T55'],
     costStarItems: { SP12: 1 },
     unlocksRecipeIds: ['SP17'],
-    description: 'B52｜以闭环生态培养球验证多营养级与水热循环，放大为可部署的生态重启核心，解锁SP17行星生态重启核。',
+    description: '以闭环生态培养球验证多营养级与水热循环，放大为可部署的生态重启核心，解锁行星生态重启核。',
   },
   {
     id: 'T64',
@@ -212,7 +212,7 @@ export const STAR_TECHS: StarTechDef[] = [
     prerequisites: ['T49', 'T56'],
     costStarItems: { SP11: 1 },
     unlocksRecipeIds: ['SP18'],
-    description: 'B53｜以深空引力波成像仪对遗构晶核做无损层析，归档多个文明的神经记录、语言模型与文化档案，解锁SP18上古文明记忆核。',
+    description: '以深空引力波成像仪对遗构晶核做无损层析，归档多个文明的神经记录、语言模型与文化档案，解锁上古文明记忆核。',
   },
   {
     id: 'T65',
@@ -223,7 +223,7 @@ export const STAR_TECHS: StarTechDef[] = [
     prerequisites: ['T49', 'T57'],
     costStarItems: { SP09: 1 },
     unlocksRecipeIds: ['SP24'],
-    description: 'B54｜以全姿态惯性补偿器校准恒星系尺度的稳定基准，用超导节点与遗构核测量并微调引力分布，解锁SP24星系引力调控阵列。',
+    description: '以全姿态惯性补偿器校准恒星系尺度的稳定基准，用超导节点与遗构核测量并微调引力分布，解锁星系引力调控阵列。',
   },
 ];
 

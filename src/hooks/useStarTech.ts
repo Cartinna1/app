@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import type { GameState } from '@/types/game';
 import type { StarRecipeId } from '@/types/starTech';
 import { getStarStartGate } from '@/lib/starTech/powerGate';
+import { getStarRecipeName } from '@/lib/starTech/inventory';
 import {
   starSetRecipe as applyStarSetRecipe,
   starStartBatch as applyStarStartBatch,
@@ -47,7 +48,7 @@ export function useStarTech(
         updater: (prev) => {
           const applied = applyStarSetRecipe(prev, uid, recipeId);
           result = applied.ok
-            ? { success: true, message: `已选择配方 ${recipeId}` }
+            ? { success: true, message: `已选择配方「${getStarRecipeName(recipeId)}」` }
             : { success: false, message: applied.reason };
           return applied.state;
         },
@@ -80,8 +81,8 @@ export function useStarTech(
           result = {
             success: true,
             message: mode === 'continuous'
-              ? `已开始连产：${recipeId}`
-              : `已开始单批：${recipeId}`,
+              ? `已开始连产：「${getStarRecipeName(recipeId)}」`
+              : `已开始单批：「${getStarRecipeName(recipeId)}」`,
           };
           return applied.state;
         },

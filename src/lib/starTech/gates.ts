@@ -61,7 +61,7 @@ export function getStarRecipeRequiredTech(recipeId: StarRecipeId): string {
 
 function getTechLockReason(techId: string): string {
   const tech = hasOwn(STAR_TECH_BY_ID, techId) ? STAR_TECH_BY_ID[techId as StarTechId] : undefined;
-  return tech ? `需先研究 ${tech.id} ${tech.name}` : `需先研究 ${techId}`;
+  return tech ? `需先研究「${tech.name}」` : '需先研究相应科技';
 }
 
 export function isStarRecipeUnlocked(
@@ -72,13 +72,13 @@ export function isStarRecipeUnlocked(
   return !!techId && researchedIds.includes(techId);
 }
 
-/** 配方未解锁时返回中文原因（含科技编号 + 名称）；已解锁返回 null。 */
+/** 配方未解锁时返回中文原因（只含科技名称，不含内部编号）；已解锁返回 null。 */
 export function getStarRecipeLockReason(
   researchedIds: string[],
   recipeId: StarRecipeId,
 ): string | null {
   const techId = STAR_RECIPE_REQUIRED_TECH.get(recipeId);
-  if (!techId) return `未知的星工配方：${recipeId}`;
+  if (!techId) return '未知的星工配方';
   if (researchedIds.includes(techId)) return null;
   return getTechLockReason(techId);
 }
@@ -119,14 +119,14 @@ export function getStarLineGate(
   const colony = ship?.colony;
   const instance = colony?.buildings.find((building) => building.uid === uid);
   if (!ship || !colony || !instance) {
-    return { ok: false, code: 'instance-missing', reason: `找不到建筑实例：${uid}` };
+    return { ok: false, code: 'instance-missing', reason: '找不到对应的星工建筑' };
   }
   const buildingDef = getStarBuildingDef(instance.defId);
   if (!buildingDef) {
     return {
       ok: false,
       code: 'not-star-building',
-      reason: `该建筑不是星工建筑：${instance.defId}`,
+      reason: '该建筑不是星工建筑',
     };
   }
   if (!instance.active) {
@@ -134,13 +134,13 @@ export function getStarLineGate(
   }
   const recipeDef = getStarRecipeDef(recipeId);
   if (!recipeDef) {
-    return { ok: false, code: 'unknown-recipe', reason: `未知的星工配方：${recipeId}` };
+    return { ok: false, code: 'unknown-recipe', reason: '未知的星工配方' };
   }
   if (recipeDef.buildingId !== instance.defId) {
     return {
       ok: false,
       code: 'wrong-building',
-      reason: `配方 ${recipeId} 不属于${buildingDef.name}`,
+      reason: `该配方不属于「${buildingDef.name}」`,
     };
   }
   const researched = colony.techState?.researched ?? [];
@@ -166,7 +166,7 @@ export function getStarLineGate(
         return {
           ok: false,
           code: 'missing-raw',
-          reason: `原料不足：${getMaterialName(input.id)}（${input.id}）不足（现有 ${have}，需要 ${input.amount}）`,
+          reason: `原料不足：${getMaterialName(input.id)}不足（现有 ${have}，需要 ${input.amount}）`,
         };
       }
     } else if (input.source === 'starMaterial') {
@@ -184,7 +184,7 @@ export function getStarLineGate(
         return {
           ok: false,
           code: 'missing-planet-good',
-          reason: `星产不足：${getPlanetGoodName(input.id)}（${input.id}）不足（现有 ${have}，需要 ${input.amount}）`,
+          reason: `星产不足：${getPlanetGoodName(input.id)}不足（现有 ${have}，需要 ${input.amount}）`,
         };
       }
     }

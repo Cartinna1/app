@@ -39,6 +39,14 @@ export function getStarRecipeName(id: StarRecipeId): string {
   return STAR_RECIPE_BY_ID[id]?.name ?? id;
 }
 
+/** 星工物品的玩家可读阶位标签（如「二阶星工制品」「一阶星工特材」）；不向玩家暴露内部编号。 */
+export function getStarItemTierLabel(id: StarRecipeId): string {
+  const def = STAR_RECIPE_BY_ID[id];
+  if (!def) return '';
+  const tier = def.tier === 1 ? '一阶' : def.tier === 2 ? '二阶' : '三阶';
+  return `${tier}星工${isStarMaterialId(id) ? '特材' : '制品'}`;
+}
+
 function normalizeStarCount(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
 }
@@ -90,7 +98,7 @@ export function getStarItemShortfall(
 
 /** 单件缺料中文原因（gate / 科技 / 领袖 / 造舰共用同一种口吻）。 */
 export function getStarItemShortfallReason(id: StarRecipeId, need: number, have: number): string {
-  return `星工库存不足：${getStarRecipeName(id)}（${id}）不足（现有 ${have}，需要 ${need}）`;
+  return `星工库存不足：${getStarRecipeName(id)}（${getStarItemTierLabel(id)}）不足（现有 ${have}，需要 ${need}）`;
 }
 
 /** 第一个实际缺项的原因；足量返回 null。顺序 = 固定 M → SP，不受 cost 键顺序影响。 */
@@ -179,5 +187,13 @@ export function addStarItems(
 export function formatStarItemCost(cost: StarItemCost | undefined): string {
   return starCostRows(cost)
     .map(([id, need]) => `${getStarRecipeName(id)}×${need}`)
+    .join(' + ');
+}
+
+/** 带阶位指引的星工实物费用一行（领袖升级等场景：`零点能供热核心×1，二阶星工制品`）。
+ *  同样只给玩家看名称与阶位，不暴露内部编号。 */
+export function formatStarItemCostWithTier(cost: StarItemCost | undefined): string {
+  return starCostRows(cost)
+    .map(([id, need]) => `${getStarRecipeName(id)}×${need}，${getStarItemTierLabel(id)}`)
     .join(' + ');
 }

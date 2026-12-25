@@ -1,13 +1,14 @@
 import { memo } from 'react';
-import type { StarTier } from '@/types/starTech';
+import type { StarBuildingId, StarRecipeId, StarTechId, StarTier } from '@/types/starTech';
+import { STAR_BUILDING_BY_ID, STAR_RECIPE_BY_ID, STAR_TECH_BY_ID } from '@/data/starTech/index';
 
 export type StarArtKind = 'building' | 'product' | 'input' | 'warehouse' | 'codex' | 'hero' | 'tech';
 
 interface StarArtProps {
   kind: StarArtKind;
-  /** 占位块上的编号（建筑 B45 / 物品 M01、SP01 等） */
+  /** 内部 id：仅用于查询/键，不直接渲染给玩家 */
   id: string;
-  /** 32px 投入 chip 的短码；省略时显示 id */
+  /** 32px 投入 chip 的中文短标（省略时留空，不显示内部 id） */
   code?: string;
   /** 阶位色：一阶青蓝、二阶紫、三阶金；建筑/原料等不传时用一阶色 */
   tier?: StarTier;
@@ -18,7 +19,7 @@ interface StarArtProps {
 /**
  * 星工制造的统一美术占位（阶段 5A；5B1 增加科技图标位）。
  * 全部尺寸在这里收口：建筑 96/112、产物 80/88、投入 chip 32、仓库 56/64、图谱小卡 48、主视觉 16:9、科技图标 64。
- * 真实美术资源未到位时只显示带编号的深色斜纹占位块；缺图不得隐藏整张卡。
+ * 真实美术资源未到位时显示带中文名/阶位的深色斜纹占位块；**不向玩家显示内部编号**；缺图不得隐藏整张卡。
  * 后续接图时可在 img 的 onError 里只隐藏 img 自身，不能把本占位块连同卡片隐藏。
  */
 const SIZE_CLASS: Record<StarArtKind, string> = {
@@ -62,14 +63,14 @@ const ROLE_LABEL: Record<StarArtKind, string> = {
   tech: '科技图标位',
 };
 
-const ID_CLASS: Record<StarArtKind, string> = {
-  building: 'text-xl md:text-2xl',
-  product: 'text-sm md:text-base',
+const NAME_CLASS: Record<StarArtKind, string> = {
+  building: 'text-[11px] md:text-xs',
+  product: 'text-[10px] md:text-[11px]',
   input: 'text-[11px]',
-  warehouse: 'text-[11px] md:text-xs',
-  codex: 'text-[11px]',
-  hero: 'text-4xl md:text-6xl',
-  tech: 'text-base',
+  warehouse: 'text-[10px] md:text-[11px]',
+  codex: 'text-[9px]',
+  hero: 'text-sm md:text-base',
+  tech: 'text-[10px]',
 };
 
 const STRIPE_BG = 'repeating-linear-gradient(135deg, rgba(148,163,184,0.09) 0px, rgba(148,163,184,0.09) 1px, transparent 1px, transparent 7px)';
@@ -77,7 +78,18 @@ const STRIPE_BG = 'repeating-linear-gradient(135deg, rgba(148,163,184,0.09) 0px,
 function StarArtBase({ kind, id, code, tier = 1, muted = false }: StarArtProps) {
   const tone = TIER_CLASS[tier];
   const role = ROLE_LABEL[kind];
-  const shown = kind === 'input' ? (code ?? id) : id;
+  const recipeName = STAR_RECIPE_BY_ID[id as StarRecipeId]?.name;
+  const buildingName = STAR_BUILDING_BY_ID[id as StarBuildingId]?.name;
+  const techName = STAR_TECH_BY_ID[id as StarTechId]?.name;
+  const shown = kind === 'input'
+    ? (code ?? '')
+    : kind === 'building'
+      ? (buildingName ?? '')
+      : kind === 'tech'
+        ? (techName ?? '')
+        : kind === 'hero'
+          ? ''
+          : (recipeName ?? '');
   const dashed = kind === 'building' || kind === 'hero' || kind === 'tech' ? 'border-dashed' : 'border-solid';
 
   return (
@@ -93,9 +105,11 @@ function StarArtBase({ kind, id, code, tier = 1, muted = false }: StarArtProps) 
           <span className={`pointer-events-none absolute right-6 top-10 h-12 w-12 rounded-full border ${tone.ring}`} />
         </>
       )}
-      <span className={`relative font-mono font-bold leading-none ${tone.id} ${ID_CLASS[kind]}`}>
-        {shown}
-      </span>
+      {shown && (
+        <span className={`relative max-w-full px-1 text-center font-bold leading-tight ${tone.id} ${NAME_CLASS[kind]}`}>
+          {shown}
+        </span>
+      )}
       {role && (
         <span className={`relative mt-1 text-[8px] leading-none tracking-wide text-slate-500 ${kind === 'warehouse' ? 'md:text-[9px]' : ''}`}>
           {kind === 'hero' ? `${role} · 16:9` : role}

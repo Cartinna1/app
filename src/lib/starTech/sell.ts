@@ -89,7 +89,7 @@ export function getStarProductSellGate(
   productId: string,
   quantity: number
 ): StarProductSellGate {
-  if (!isStarProductId(productId)) return { ok: false, reason: `未知的星工制品：${productId}` };
+  if (!isStarProductId(productId)) return { ok: false, reason: '未知的星工制品' };
   const hereBlock = tradeHereBlock(state.ships[0]);
   if (hereBlock) return { ok: false, reason: hereBlock };
   if (!Number.isSafeInteger(quantity) || quantity <= 0) {

@@ -69,7 +69,7 @@ function StarExportPanel({ state, onSell }: StarExportPanelProps) {
       <div>
         <h3 className="text-lg font-bold text-slate-200">星工出口</h3>
         <p className="mt-1 text-xs text-slate-400">
-          只收购深空科技制品（SP 成品）。单价 = 本回合行情价 × 母舰/事件/联盟卖价加成；停靠势力星系才能卖；没有出售数量上限，可卖到库存为 0。
+          只收购星工制造的深空科技制品。单价 = 本回合行情价 × 母舰/事件/联盟卖价加成；停靠势力星系才能卖；没有出售数量上限，可卖到库存为 0。
         </p>
         <p className="mt-1 text-xs text-slate-500">
           星工行情每回合滚动（单回合涨跌上限 ±{Math.round(STAR_PRICE_LIMITS.maxUp * 100)}%），这里只显示当前回合的行情价。
@@ -101,7 +101,6 @@ function StarExportPanel({ state, onSell }: StarExportPanelProps) {
                   <StarArt kind="warehouse" id={def.id} tier={def.tier} />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs text-slate-400">{def.id}</span>
                       <span className="text-sm font-bold text-slate-100">{def.name}</span>
                       <span className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${tier.className}`}>{tier.label}</span>
                       <span className="ml-auto text-xs font-bold text-cyan-300">持有 {stock}</span>

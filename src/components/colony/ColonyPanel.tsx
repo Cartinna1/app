@@ -19,7 +19,7 @@ import { getEffectiveMaxCount, getEffectiveMaxPop, getBuildingCostProfile, getRe
 import { starUpkeepView, getBuildingArtSrc } from '@/lib/colony/starBuildings';
 import { getPlanetGoodName } from '@/data/planetGoods';
 import { MATERIAL_NAME_MAP } from '@/data/materialNames';
-import { canAffordStarItems, firstMissingStarItems, formatStarItemCost, getStarItemNeeds, getStarRecipeName } from '@/lib/starTech/inventory';
+import { canAffordStarItems, firstMissingStarItems, formatStarItemCost, formatStarItemCostWithTier, getStarItemNeeds, getStarRecipeName } from '@/lib/starTech/inventory';
 import { UNLOCK_COST } from '@/hooks/colony/useColonyBase';
 import { EXPEDITION_UNLOCK_COUNT } from '@/data/colony/expeditions';
 import { getThumbPath } from '@/lib/assetThumb';
@@ -135,7 +135,7 @@ function StarItemNeedList({ industry, cost, label }: { industry: StarIndustrySta
       <span className="text-xs text-slate-500 self-center">{label}</span>
       {rows.map((row) => (
         <span key={row.id} className={row.missing > 0 ? 'text-red-400' : 'text-cyan-300'}>
-          {row.id} {getStarRecipeName(row.id)} {row.have}/{row.need}{row.missing > 0 ? ' (不足)' : ' ✓'}
+          {getStarRecipeName(row.id)} {row.have}/{row.need}{row.missing > 0 ? ' (不足)' : ' ✓'}
         </span>
       ))}
     </>
@@ -1026,7 +1026,7 @@ function ColonyPanel(props: ColonyPanelProps) {
           {!colony.buildings.some((b) => b.active && b.defId === 'B27') && colony.leaders.length === 0 ? (
             <div className="bg-slate-900/60 border border-slate-700 rounded-xl p-4 text-center">
               <Crown size={32} className="mx-auto mb-2 text-slate-600" />
-              <p className="text-sm text-slate-400">需先建造星河议政厅(B27)解锁领袖功能</p>
+              <p className="text-sm text-slate-400">需先建造星河议政厅解锁领袖功能</p>
             </div>
           ) : (
             <>
@@ -1056,7 +1056,7 @@ function ColonyPanel(props: ColonyPanelProps) {
                       if (ex1.researchPerTurn) skillDesc += ' | 研究+'+ex1.researchPerTurn[0]+'-'+ex1.researchPerTurn[1]+'/回合';
                       if (ex1.foodConsumptionDelta) skillDesc += ' | 食物消耗'+ex1.foodConsumptionDelta;
                       if (ex1.freePopEveryTurns) skillDesc += ' | 每'+ex1.freePopEveryTurns+'回合免费1人口';
-                      if (ex1.cloneCenterPop) skillDesc += ` | 克隆中心每回合+${ex1.cloneCenterPop}人口（需B28）`;
+                      if (ex1.cloneCenterPop) skillDesc += ` | 克隆中心每回合+${ex1.cloneCenterPop}人口（需克隆中心）`;
                       if (ex1.populationCapBonus) skillDesc += ' | 人口上限+'+ex1.populationCapBonus;
                       if (ex1.leaderCapBonus) skillDesc += ' | 领袖上限+'+ex1.leaderCapBonus;
                       if (ex1.popCapBonus) { for (const [bid, n] of Object.entries(ex1.popCapBonus)) { const bd = getBuildingDef(bid); skillDesc += ` | ${bd?.name||bid}每座可入驻${n}人`; } }
@@ -1122,7 +1122,7 @@ function ColonyPanel(props: ColonyPanelProps) {
                     if (currExtras.foodConsumptionDelta) parts.push(`食物消耗${currExtras.foodConsumptionDelta}`);
                     if (currExtras.populationCapBonus) parts.push(`人口上限+${currExtras.populationCapBonus}`);
                     if (currExtras.freePopEveryTurns) parts.push(`每${currExtras.freePopEveryTurns}回合免费1人口`);
-                    if (currExtras.cloneCenterPop) parts.push(`克隆中心每回合+${currExtras.cloneCenterPop}人口（需B28）`);
+                    if (currExtras.cloneCenterPop) parts.push(`克隆中心每回合+${currExtras.cloneCenterPop}人口（需克隆中心）`);
                     if (currExtras.stardustPerTurn) parts.push(`星尘+${currExtras.stardustPerTurn}/回合`);
                     if (currExtras.darkMatterPerTurn) parts.push(`暗物质+${currExtras.darkMatterPerTurn}/回合`);
                     if (currExtras.quantumPerTurn) parts.push(`量子簇+${currExtras.quantumPerTurn}/回合`);
@@ -1180,7 +1180,7 @@ function ColonyPanel(props: ColonyPanelProps) {
                               const r = onUpgradeLeader(i); showMsg(r.message, r.success ? 'success' : 'error');
                             }} disabled={!affordable}
                               className="px-3 py-1.5 bg-yellow-700 hover:bg-yellow-600 disabled:bg-slate-700 rounded text-sm font-bold ml-2 flex-shrink-0">
-                              升级({formatStarItemCost(cost)})
+                              升级（{formatStarItemCostWithTier(cost)}）
                             </button>
                           );
                         })()}

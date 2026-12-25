@@ -26,7 +26,7 @@ export const STAR_BUILDINGS: BuildingDef[] = [
   {
     id: 'B46',
     name: '高阶特材叠合炉',
-    description: '把已合成的一阶特材视作新的结构单元再叠合；九条高阶制程产出M16–M24，为深空设备提供结构、储能、光学与功能材料。',
+    description: '把已合成的一阶特材视作新的结构单元再叠合；九条高阶制程产出二阶特材，为深空设备提供结构、储能、光学与功能材料。',
     category: 'starTech',
     costGold: 160000,
     costAlloy: 650,

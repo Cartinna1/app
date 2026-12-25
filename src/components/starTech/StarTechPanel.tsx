@@ -185,7 +185,7 @@ function getInputName(input: StarRecipeInput): string {
 }
 
 function getInputMark(input: StarRecipeInput): string {
-  if (input.source === 'starMaterial') return input.id;
+  if (input.source === 'starMaterial') return STAR_RECIPE_BY_ID[input.id].name.slice(0, 1);
   if (input.source === 'raw') return getMaterialName(input.id).slice(0, 1);
   return getPlanetGoodName(input.id).slice(0, 1);
 }
@@ -270,10 +270,10 @@ function StarTechGuide({ hasColony }: { hasColony: boolean }) {
           1. 前往「殖民」页签{hasColony ? '查看现有殖民地' : '建立殖民地'}，准备好科研点、合金与人口。
         </li>
         <li>
-          2. 前往「殖民 → 科研」：研究 <b className="text-slate-100">{t47.id} {t47.name}</b>（解锁 {b45.id} {b45.name} 与 15 种一阶特材）；再研究 <b className="text-slate-100">{t48.id} {t48.name}</b>（解锁 {b46.id} {b46.name} 与 9 种二阶特材）。八院还需研究 T50–T57。
+          2. 前往「殖民 → 科研」：研究 <b className="text-slate-100">{t47.name}</b>（解锁 {b45.name} 与 15 种一阶特材）；再研究 <b className="text-slate-100">{t48.name}</b>（解锁 {b46.name} 与 9 种二阶特材）。八座星工研究院还需分别研究对应的建设科技。
         </li>
         <li>
-          3. 前往「殖民 → 建筑」：建造 <b className="text-slate-100">{b45.id} {b45.name}</b>，完工后安排 {b45.minPop} 人入驻。
+          3. 前往「殖民 → 建筑」：建造 <b className="text-slate-100">{b45.name}</b>，完工后安排 {b45.minPop} 人入驻。
         </li>
         <li>
           4. 回到这里选择配方与「单批 / 连产」即可开工；开工耗电与库存门会在这里实时显示。
@@ -454,7 +454,6 @@ function StarLineCard({
             {recipe ? (
               <>
                 <div className="mt-1 text-sm font-bold text-slate-100">
-                  <span className="mr-1.5 font-mono text-cyan-300">{recipe.id}</span>
                   {recipe.name}
                 </div>
                 <div className="mt-0.5 text-[11px] text-slate-400">本工序周期 {recipe.turns} 回合/批</div>
@@ -492,7 +491,7 @@ function StarLineCard({
                   const lockReason = getStarRecipeLockReason(researched, option.id);
                   return (
                     <option key={option.id} value={option.id} disabled={!!lockReason}>
-                      {option.id} {option.name} · {option.turns}回合{lockReason ? ` · ${lockReason}` : ''}
+                      {option.name} · {option.turns}回合{lockReason ? ` · ${lockReason}` : ''}
                     </option>
                   );
                 })}
@@ -527,7 +526,6 @@ function StarLineCard({
                       } ${disabled ? 'cursor-not-allowed opacity-60' : 'hover:border-cyan-500/40 hover:bg-slate-800/60'}`}
                     >
                       <div className="flex items-start gap-1.5 text-[11px] font-bold leading-snug text-slate-200">
-                        <span className="shrink-0 font-mono text-cyan-300">{option.id}</span>
                         <span className="min-w-0">{option.name}</span>
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] leading-snug text-slate-400">
@@ -711,7 +709,7 @@ function StarWarehouseView({
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-slate-400">
         <span>
           当前分类：<b className="text-slate-200">{category.label}</b>
-          <span className="ml-1 text-slate-500">（{category.items.length} 种 · {category.range}）</span>
+          <span className="ml-1 text-slate-500">（{category.items.length} 种）</span>
         </span>
         <span>星工库存 <b className="text-slate-200">{totalItems}</b> 件 <span className="text-slate-600">· 只读</span></span>
       </div>
@@ -737,7 +735,6 @@ function StarWarehouseView({
                     <span className={`rounded border px-1 py-0.5 text-[9px] leading-none ${tierMeta.badge}`}>
                       {tierMeta.label}{isMaterial ? '特材' : '制品'}
                     </span>
-                    <span className="font-mono text-[10px] text-slate-500">{def.id}</span>
                   </div>
                   <div className={`mt-1 text-[12px] font-bold leading-snug ${hasStock ? 'text-slate-100' : 'text-slate-500'}`}>
                     {def.name}
@@ -758,7 +755,7 @@ function StarWarehouseView({
                   {isMaterial ? '内部核算价' : '基准收购价'}{' '}
                   <span className="font-mono text-slate-300">{def.basePrice}</span>
                 </div>
-                <div>{def.turns} 回合/批 · 获取：{building.id} {building.name}</div>
+                <div>{def.turns} 回合/批 · 获取：{building.name}</div>
               </div>
             </div>
           );
@@ -838,7 +835,6 @@ function StarCodexView({
                       <StarArt kind="codex" id={product.id} tier={product.tier} muted={!collected} />
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1">
-                          <span className={`font-mono text-[10px] ${collected ? 'text-amber-200' : 'text-slate-400'}`}>{product.id}</span>
                           <span className={`text-[10px] ${collected ? 'text-amber-300' : 'text-slate-500'}`}>
                             {collected ? '已收录' : '未收录'}
                           </span>
@@ -874,7 +870,6 @@ function StarCodexView({
             </span>
           </div>
           <h3 className="mt-2 text-lg font-bold text-white md:text-xl">
-            <span className="mr-2 font-mono text-cyan-300">{selected.id}</span>
             {selected.name}
           </h3>
           <p className="mt-1.5 text-xs leading-relaxed text-slate-400">{selected.description}</p>
@@ -882,7 +877,7 @@ function StarCodexView({
           <dl className="mt-3 grid grid-cols-2 gap-2 text-[11px]">
             <div className="rounded-lg border border-slate-800 bg-slate-950/30 px-2.5 py-2">
               <dt className="text-[10px] text-slate-500">制造建筑</dt>
-              <dd className="mt-0.5 font-medium leading-snug text-slate-200">{building.id} {building.name}</dd>
+              <dd className="mt-0.5 font-medium leading-snug text-slate-200">{building.name}</dd>
             </div>
             <div className="rounded-lg border border-slate-800 bg-slate-950/30 px-2.5 py-2">
               <dt className="text-[10px] text-slate-500">本工序周期</dt>
@@ -895,7 +890,7 @@ function StarCodexView({
             <div className="rounded-lg border border-slate-800 bg-slate-950/30 px-2.5 py-2">
               <dt className="text-[10px] text-slate-500">解锁科技</dt>
               <dd className="mt-0.5 font-medium leading-snug text-slate-200">
-                {requiredTechId}{requiredTech ? ` ${requiredTech.name}` : ''}
+                {requiredTech ? requiredTech.name : '未知'}
               </dd>
             </div>
           </dl>
@@ -914,7 +909,7 @@ function StarCodexView({
               ))}
               <span className="text-slate-500" aria-hidden="true">→</span>
               <span className="inline-flex items-center rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2 py-1 text-[11px] font-bold text-cyan-200">
-                {selected.id} ×1
+                {selected.name} ×1
               </span>
             </div>
           </div>
@@ -934,7 +929,6 @@ function StarCodexView({
                         : 'border-slate-700/70 text-slate-400 hover:border-slate-500 hover:text-slate-200'
                     }`}
                   >
-                    <span className="mr-1 font-mono">{item.id}</span>
                     {item.name}
                   </button>
                 </span>

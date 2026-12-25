@@ -58,15 +58,15 @@ export function starSetRecipe(
   recipeId: StarRecipeId,
 ): StarActionResult {
   const instance = state.ships[0]?.colony?.buildings.find((building) => building.uid === uid);
-  if (!instance) return { ok: false, state, reason: `找不到建筑实例：${uid}` };
+  if (!instance) return { ok: false, state, reason: '找不到对应的星工建筑' };
   const buildingDef = getStarBuildingDef(instance.defId);
   if (!buildingDef) {
-    return { ok: false, state, reason: `该建筑不是星工建筑：${instance.defId}` };
+    return { ok: false, state, reason: '该建筑不是星工建筑' };
   }
   const recipeDef = isStarRecipeId(recipeId) ? STAR_RECIPE_BY_ID[recipeId] : undefined;
-  if (!recipeDef) return { ok: false, state, reason: `未知的星工配方：${recipeId}` };
+  if (!recipeDef) return { ok: false, state, reason: '未知的星工配方' };
   if (recipeDef.buildingId !== instance.defId) {
-    return { ok: false, state, reason: `配方 ${recipeId} 不属于${buildingDef.name}` };
+    return { ok: false, state, reason: `该配方不属于「${buildingDef.name}」` };
   }
   const line = state.starIndustry.lines[uid];
   if (line?.batch) return { ok: false, state, reason: '当前有批次在制，不能更换配方' };
@@ -109,7 +109,7 @@ export function starStartBatch(
   if (!gate.ok) return { ok: false, state, reason: gate.reason };
   const recipe = isStarRecipeId(recipeId) ? STAR_RECIPE_BY_ID[recipeId] : undefined;
   const ship = state.ships[0];
-  if (!recipe || !ship) return { ok: false, state, reason: `未知的星工配方：${recipeId}` };
+  if (!recipe || !ship) return { ok: false, state, reason: '未知的星工配方' };
 
   const starCost: StarItemCost = {};
   let nextMaterials: Record<string, number> | null = null;
