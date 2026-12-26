@@ -5,7 +5,10 @@
  *   · 矿区劫掠：**全局每回合 8%**，命中后随机挑一个**可被劫掠**的矿点；
  *   · 有守军 → 自动防守战（交给 reducer 开战）；无守军 → **宽限 2 回合**，归零 → 停产；
  *   · 清剿 = 紧急虫洞（**固定 1 回合**，不受距离与任何减免影响）；同矿点冷却 10 回合；
- *   · 停产期清剿成功**仍需重新部署**才恢复产出（宽限内清剿成功则直接恢复）。
+ *     到点后若本回合战斗位被占用，`rescueFleetId + rescueTurnsLeft=0` 保留为**可重试待战态**，
+ *     之后每次 TICK 都会再次请求开战，直到 `END_BATTLE → resolveRescue` 结算清掉清剿占位；
+ *   · 清剿胜利（停产 / 宽限同一口径）：清剿舰队**自动驻守**，矿点立即恢复 `normal`，不用重新部署；
+ *     清剿失败：维持停产 / 宽限并清掉清剿占位，不自动驻守。`raidersCleared` 仅作旧存档 legacy 兼容。
  *
  * ⚠ 本文件**不依赖 React / DOM**，也不吃全局随机 —— 随机源由调用方以 `rng` 注入（脚本可钉死）。
  * ⚠ 文案（事件 text）**只在本文件产出**，UI 与 reducer 不许自己拼。
@@ -222,7 +225,7 @@ export function canStartDeploy(
   if (site.state === 'deploying') return { ok: false, reason: '舰队仍在航，还没有抵达' };
   if (site.state === 'halted') {
     return site.raidersCleared
-      ? { ok: true } // 已清剿 → 重新部署就能恢复产出（文档 §2.3 ⑤）
+      ? { ok: true } // 旧存档 legacy（停产+已清剿）；新流程清剿胜利直接 normal，不会写这个标记
       : { ok: false, reason: '矿点已停产，需要先清剿劫掠队' };
   }
   return { ok: false, reason: '这个矿点已经占有' };
@@ -238,7 +241,8 @@ export function canStartRescue(
   if (!def) return { ok: false, reason: '这不是可开采的星球' };
   const site = mining.sites[def.nodeId] ?? createEmptySite();
   if (site.source === 'colony') return { ok: false, reason: '殖民地所在星球不会被矿区劫掠' };
-  if (site.rescueTurnsLeft > 0) return { ok: false, reason: '清剿舰队还在虫洞里' };
+  // 待战态（已到点、rescueTurnsLeft=0，但清剿舰队占位还在）同样不许再派一队覆盖。
+  if (site.rescueFleetId || site.rescueTurnsLeft > 0) return { ok: false, reason: '清剿舰队还在虫洞里' };
   if (site.rescueCooldownUntil > turn) {
     return { ok: false, reason: `虫洞冷却中，还要 ${site.rescueCooldownUntil - turn} 回合` };
   }
@@ -253,11 +257,12 @@ export function canStartRescue(
 
 /** 舰队能不能派去开采（**唯一真值**：reducer 守卫与 UI 的可用性都读它）
  *
- *  规则（用户 2026-12-04 裁定）：
+ *  规则（用户 2026-12-04 裁定；2026-12 矿点反馈修订）：
  *   ① **带防守标签的舰队不能去占点/清剿**（防守是殖民地的事，别把守家的船抽走）；
- *   ② **同一支舰队不能同时挂在两个矿点**（占点在途 / 驻守 / 清剿在途 三个槽位都算占用）；
+ *   ② **同一支舰队不能同时挂在两个矿点，也不能在途中被重复派出**（占点在途 / 驻守 / 清剿在途 三个槽位都算占用）；
  *   ③ 正在出征的舰队不能派；
- *   ④ `allowNodeId` = 目标矿点：**允许**用该矿点自己的驻守舰队去清剿它（它本来就在那儿 ✓）。
+ *   ④ `allowNodeId` = 目标矿点：**只允许该矿点自己的驻守舰队**（`kind === 'garrison'` 且同一矿点）
+ *      去清剿它（它本来就在那儿 ✓）。同一矿点的 deploy / rescue 在途仍然拒绝，绝不放宽在途舰队。
  */
 export function canUseFleetForMining(
   state: { fleets: { id: string; name: string; shipIds: string[]; defending: boolean }[]; expedition: { fleetId: string } | null; mining: MiningState },
@@ -271,11 +276,21 @@ export function canUseFleetForMining(
   if (state.expedition && state.expedition.fleetId === fleetId) {
     return { ok: false, reason: `${fleet.name}正在出征，回不来` };
   }
-  for (const [nodeId, site] of Object.entries(state.mining.sites)) {
-    if (allowNodeId && nodeId === allowNodeId) continue;
-    if (site.deployFleetId === fleetId || site.garrisonFleetId === fleetId || site.rescueFleetId === fleetId) {
-      const def = PLANET_GOOD_BY_NODE[nodeId];
-      return { ok: false, reason: `${fleet.name}已经在${def ? def.name : nodeId}矿点，一支舰队只能守一处` };
+  const assignment = findMiningAssignment(state, fleetId);
+  if (assignment) {
+    const allowedSelfGarrison = !!allowNodeId
+      && assignment.nodeId === allowNodeId
+      && assignment.kind === 'garrison';
+    if (!allowedSelfGarrison) {
+      const def = PLANET_GOOD_BY_NODE[assignment.nodeId];
+      const name = def ? def.name : assignment.nodeId;
+      if (assignment.kind === 'garrison') {
+        return { ok: false, reason: `${fleet.name}已经在${name}矿点，一支舰队只能守一处` };
+      }
+      if (assignment.kind === 'deploy') {
+        return { ok: false, reason: `${fleet.name}正在前往${name}矿点的航路上，抵达前不能再次派出` };
+      }
+      return { ok: false, reason: `${fleet.name}正在紧急虫洞跃迁清剿${name}矿点，返回前不能再次派出` };
     }
   }
   return { ok: true };
@@ -328,12 +343,12 @@ export function miningAssignmentLabel(kind: MiningAssignmentKind): string {
 export function miningAssignmentReason(a: MiningAssignment): string {
   const def = PLANET_GOOD_BY_NODE[a.nodeId];
   const name = def ? def.name : a.nodeId;
-  if (a.kind === 'garrison') return `这支队正在${name}矿点驻守，先「召回驻守舰队」才能出征、打防守标签或编队`;
-  if (a.kind === 'deploy') return `这支队正在前往${name}矿点的航路上，抵达前不能出征、打防守标签或编队`;
-  return `这支队正在紧急虫洞跃迁去${name}矿点清剿，返回前不能出征、打防守标签或编队`;
+  if (a.kind === 'garrison') return `这支队正在${name}矿点驻守，先「召回驻守舰队」才能出征、出击悬赏、打防守标签或编队`;
+  if (a.kind === 'deploy') return `这支队正在前往${name}矿点的航路上，抵达前不能出征、出击悬赏、打防守标签或编队`;
+  return `这支队正在紧急虫洞跃迁去${name}矿点清剿，返回前不能出征、出击悬赏、打防守标签或编队`;
 }
 
-/** 该矿点是否需要“重新部署”才能恢复（停产 + 已清剿） */
+/** 该矿点是否需要“重新部署”才能恢复（**旧存档 legacy**：停产 + 已清剿；新流程清剿胜利直接 normal 并自动驻守） */
 export function needsRedeploy(site: MiningSite): boolean {
   return site.state === 'halted' && site.raidersCleared;
 }
@@ -420,34 +435,43 @@ export function startRescue(mining: MiningState, nodeId: string, fleetId: string
         rescueTurnsLeft: MINING_RESCUE_TURNS,
         rescueCooldownUntil: turn + MINING_RESCUE_COOLDOWN,
         rescueFleetId: fleetId,
+        // 被派去清剿的若是当前驻守舰队本人：它已经跃迁离开，先腾出驻守位（否则
+        // findMiningAssignment 会先命中 garrison，界面一直显示驻守而看不到清剿中）。
+        garrisonFleetId: cur.garrisonFleetId === fleetId ? null : cur.garrisonFleetId,
       },
     },
   };
 }
 
-/** 清剿战斗结算：`won`
- *  · 宽限期内打赢 → **直接恢复**（`normal`）
- *  · 停产期打赢   → 只把劫掠队赶走（`raidersCleared = true`），**仍需重新部署**
- *  · 打输         → 维持现状（停产/警戒不变） */
+/** 清剿战斗结算：`won`（**唯一状态写入口**；用户 2026-12 新裁定覆盖旧的“停产期需重新部署”）
+ *  · 胜利 → **直接恢复产出**（`normal` / `graceTurns: 0` / `raidersCleared: false` / `rescueTurnsLeft: 0`），
+ *           清剿舰队**自动驻守**（`rescueFleetId` 转 `garrisonFleetId`；若有旧驻守则被新驻守取代并释放）。
+ *           停产与宽限同一口径，不再进入 `raidersCleared = true` 的待重新部署态。
+ *  · 失败 → 维持现状（停产/警戒不变），清掉 `rescueFleetId` / `rescueTurnsLeft`，**不自动驻守**。 */
 export function resolveRescue(mining: MiningState, nodeId: string, won: boolean): MiningState {
   const def = PLANET_GOOD_BY_NODE[nodeId];
   if (!def) return mining;
   const cur = mining.sites[def.nodeId];
   if (!cur) return mining;
   if (!won) {
-    return { ...mining, sites: { ...mining.sites, [def.nodeId]: { ...cur, rescueFleetId: null } } };
-  }
-  if (cur.state === 'halted') {
     return {
       ...mining,
-      sites: { ...mining.sites, [def.nodeId]: { ...cur, raidersCleared: true, rescueFleetId: null } },
+      sites: { ...mining.sites, [def.nodeId]: { ...cur, rescueFleetId: null, rescueTurnsLeft: 0 } },
     };
   }
   return {
     ...mining,
     sites: {
       ...mining.sites,
-      [def.nodeId]: { ...cur, state: 'normal', graceTurns: 0, raidersCleared: false, rescueFleetId: null },
+      [def.nodeId]: {
+        ...cur,
+        state: 'normal',
+        graceTurns: 0,
+        raidersCleared: false,
+        rescueTurnsLeft: 0,
+        garrisonFleetId: cur.rescueFleetId ?? cur.garrisonFleetId ?? null,
+        rescueFleetId: null,
+      },
     },
   };
 }
@@ -465,6 +489,26 @@ export function resolveGarrisonBattle(mining: MiningState, nodeId: string, won: 
     ...mining,
     sites: { ...mining.sites, [def.nodeId]: { ...cur, graceTurns: MINING_GRACE_TURNS } },
   };
+}
+
+/**
+ * 战斗损失写回之后，清掉指向「舰队已不存在 / 已无战舰」的驻守位。
+ * 目的：避免空壳舰队继续当幽灵守军（未来劫掠会以为有守军、不走宽限，却没有任何舰能应战）。
+ * ⚠ 只动 `garrisonFleetId`；占点在途 / 清剿在途由各自的结算清理。无变化时原样返回传入对象。
+ */
+export function pruneInvalidGarrisons(
+  mining: MiningState,
+  fleets: readonly { id: string; shipIds: readonly string[] }[],
+): MiningState {
+  let sites: Record<string, MiningSite> | null = null;
+  for (const [nodeId, site] of Object.entries(mining.sites)) {
+    if (!site.garrisonFleetId) continue;
+    const fleet = fleets.find((f) => f.id === site.garrisonFleetId);
+    if (fleet && fleet.shipIds.length > 0) continue;
+    if (!sites) sites = { ...mining.sites };
+    sites[nodeId] = { ...site, garrisonFleetId: null };
+  }
+  return sites ? { ...mining, sites } : mining;
 }
 
 // ---------------- 每回合推进 ----------------
@@ -494,7 +538,7 @@ export interface MiningTickResult {
   deployArrived: string[];
   /** 需要开打：矿区防守战（有守军，自动） */
   garrisonBattles: { nodeId: string; fleetId: string }[];
-  /** 需要开打：清剿战（虫洞抵达） */
+  /** 需要开打：清剿战（虫洞到点；到点未开打前每回合都会再次请求，供 reducer 在下一次空战斗位重试） */
   rescueBattles: { nodeId: string; fleetId: string }[];
   /** 星产建筑本回合的供料结果：defId → 是否供料到位。
    *  reducer 用它写回 `colony.buildings[].starved`（`!fed`），效果开关再读那一位。 */
@@ -526,6 +570,10 @@ export interface MiningTickContext {
   starBuildings?: MiningUpkeepTarget[];
   /** 随机源（0~1）；缺省 `Math.random` —— 脚本可注入固定值 */
   rng?: () => number;
+  /** 本回合 TICK 开始时是否已有战斗（如出征自动开战同批先占了唯一战斗位）。
+   *  为 true 时跳过 ⑥ 的劫掠掷点（不消耗 raid rng、不生成注定被丢弃的 garrisonBattles）；
+   *  产出 / 倒计时 / 清剿请求照常。缺省 false（旧调用兼容）。 */
+  battleBusy?: boolean;
 }
 
 /** 每回合推进（顺序固定：占点在途 → 清剿在途 → 宽限 → 产出 → 劫掠掷点）*/
@@ -574,13 +622,13 @@ export function processMiningTurn(mining: MiningState, ctx: MiningTickContext): 
       }
     }
 
-    // ② 清剿（虫洞）在途
-    if (site.rescueTurnsLeft > 0) {
-      site.rescueTurnsLeft -= 1;
-      if (site.rescueTurnsLeft <= 0) {
-        const fleetId = site.rescueFleetId;
-        if (fleetId) rescueBattles.push({ nodeId: def.nodeId, fleetId });
-      }
+    // ② 清剿（虫洞）在途 → 到点后变为**可重试待战**：
+    //    先走倒计时；只要清剿舰队还在且倒计时已 <= 0，本回合就再次请求开战。
+    //    本回合若没抢到唯一战斗位（已有出征战 / 另一场矿区战），状态保留 rescueFleetId + 0，
+    //    下一回合 TICK 会再请求；多个清剿也会按每回合一场依次处理，直到 END_BATTLE 结算清掉占位。
+    if (site.rescueTurnsLeft > 0) site.rescueTurnsLeft -= 1;
+    if (site.rescueFleetId && site.rescueTurnsLeft <= 0) {
+      rescueBattles.push({ nodeId: def.nodeId, fleetId: site.rescueFleetId });
     }
 
     // ③ 宽限递减 → 停产
@@ -661,38 +709,42 @@ export function processMiningTurn(mining: MiningState, ctx: MiningTickContext): 
     }
   }
 
-  // ⑥ 矿区劫掠：全局每回合一次 8%，命中后随机挑一个"可被劫掠"的矿点
-  const targets = ALL_PLANET_GOOD_IDS
-    .map((id) => getPlanetGood(id))
-    .filter((def): def is PlanetGoodDef => !!def)
-    .filter((def) => {
-      const site = next.sites[def.nodeId];
-      return !!site && site.source === 'claimed' && site.state === 'normal' && site.graceTurns === 0;
-    });
-
-  if (targets.length > 0 && rng() < MINING_RAID_CHANCE) {
-    const pick = targets[Math.floor(rng() * targets.length)];
-    const site = next.sites[pick.nodeId];
-    if (site && site.garrisonFleetId) {
-      garrisonBattles.push({ nodeId: pick.nodeId, fleetId: site.garrisonFleetId });
-    } else {
-      next = {
-        ...next,
-        sites: { ...next.sites, [pick.nodeId]: { ...site, graceTurns: MINING_GRACE_TURNS } },
-      };
-      events.push({
-        kind: 'raid_incoming',
-        nodeId: pick.nodeId,
-        goodId: pick.id,
-        text: `${MINING_RAID_ENEMY_NAME}接近${pick.name}矿点：宽限 ${MINING_GRACE_TURNS} 回合，逾期停产`,
+  // ⑥ 矿区劫掠：全局每回合一次 8%，命中后随机挑一个"可被劫掠"的矿点。
+  //    ⚠ 本次 TICK 开始时已有战斗（battleBusy）→ 整段跳过：不掷点、不消耗 raid rng、
+  //    不生成会被 reducer 的 `if (!next.battle)` 丢掉的 garrisonBattles（出征自动开战优先）。
+  if (!ctx.battleBusy) {
+    const targets = ALL_PLANET_GOOD_IDS
+      .map((id) => getPlanetGood(id))
+      .filter((def): def is PlanetGoodDef => !!def)
+      .filter((def) => {
+        const site = next.sites[def.nodeId];
+        return !!site && site.source === 'claimed' && site.state === 'normal' && site.graceTurns === 0;
       });
+
+    if (targets.length > 0 && rng() < MINING_RAID_CHANCE) {
+      const pick = targets[Math.floor(rng() * targets.length)];
+      const site = next.sites[pick.nodeId];
+      if (site && site.garrisonFleetId) {
+        garrisonBattles.push({ nodeId: pick.nodeId, fleetId: site.garrisonFleetId });
+      } else {
+        next = {
+          ...next,
+          sites: { ...next.sites, [pick.nodeId]: { ...site, graceTurns: MINING_GRACE_TURNS } },
+        };
+        events.push({
+          kind: 'raid_incoming',
+          nodeId: pick.nodeId,
+          goodId: pick.id,
+          text: `${MINING_RAID_ENEMY_NAME}接近${pick.name}矿点：宽限 ${MINING_GRACE_TURNS} 回合，逾期停产`,
+        });
+      }
     }
   }
 
   return { mining: next, events, deployArrived, garrisonBattles, rescueBattles, starBuildingFed };
 }
 
-/** 停产矿点已清剿 → 重新部署提示文案（唯一出口） */
+/** 旧存档 legacy（停产+已清剿）→ 重新部署提示文案（唯一出口；新流程不会进入） */
 export function redeployHint(def: PlanetGoodDef): string {
   return `劫掠队已被清剿，重新部署舰队才能恢复${def.name}产出`;
 }

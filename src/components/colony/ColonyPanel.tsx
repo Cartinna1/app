@@ -142,11 +142,16 @@ function StarItemNeedList({ industry, cost, label }: { industry: StarIndustrySta
   );
 }
 
-/** 星工建筑还没有真实美术：统一用 StarArt 占位，并给读屏保留建筑名。 */
-function StarBuildingArt({ id, name }: { id: string; name: string }) {
+/** 星工建筑还没有真实美术：统一用 StarArt 占位，并给读屏保留建筑名。
+ *  sizeClass 与同位置旧建筑图对齐：可建造大卡 80/250、已建成/分组小卡 60/80；
+ *  星工页生产线卡仍按自己的 96/112 槽位（不传 sizeClass）。 */
+function StarBuildingArt({ id, name, large = false }: { id: string; name: string; large?: boolean }) {
+  const sizeClass = large
+    ? 'w-[80px] h-[80px] md:w-[250px] md:h-[250px]'
+    : 'w-[60px] h-[60px] md:w-[80px] md:h-[80px]';
   return (
     <span role="img" aria-label={`${name}（星工建筑占位）`} className="flex-shrink-0">
-      <StarArt kind="building" id={id} />
+      <StarArt kind="building" id={id} sizeClass={sizeClass} />
     </span>
   );
 }
@@ -649,7 +654,7 @@ function ColonyPanel(props: ColonyPanelProps) {
               return (
                 <div key={def.id} className={`bg-slate-900/60 border rounded-lg p-3 mb-2 flex gap-3 ${limited ? 'opacity-50 border-slate-800' : 'border-slate-700'}`}>
                   {def.category === 'starTech' ? (
-                    <StarBuildingArt id={def.id} name={def.name} />
+                    <StarBuildingArt id={def.id} name={def.name} large />
                   ) : (
                     <img
                       src={getBuildingArtSrc(def.id)}
@@ -1149,8 +1154,8 @@ function ColonyPanel(props: ColonyPanelProps) {
                         className={`w-[80px] h-[80px] md:w-[250px] md:h-[250px] rounded-lg object-cover flex-shrink-0 border-2 ${l.rarity==='SSR'?'border-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.6)]':l.rarity==='SR'?'border-purple-400':'border-blue-400'}`}
                       />
                       <div className="flex-1 min-w-0">
-                      <div className="flex justify-between items-start mb-1">
-                        <div className="flex-1">
+                      <div className="mb-1 flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+                        <div className="min-w-0 flex-1">
                           <span className={`text-sm font-bold ${l.rarity==='SSR'?'text-amber-400':l.rarity==='SR'?'text-purple-400':'text-blue-400'}`}>{l.rarity} Lv{l.level}</span>
                           <span className="text-sm text-slate-200 font-bold ml-2">{l.name}</span>
                           <span className="text-sm text-amber-400 ml-2">· {l.abilityName}</span>
@@ -1179,7 +1184,7 @@ function ColonyPanel(props: ColonyPanelProps) {
                               if (!affordable) { showMsg(missing || '星工库存不足', 'error'); return; }
                               const r = onUpgradeLeader(i); showMsg(r.message, r.success ? 'success' : 'error');
                             }} disabled={!affordable}
-                              className="px-3 py-1.5 bg-yellow-700 hover:bg-yellow-600 disabled:bg-slate-700 rounded text-sm font-bold ml-2 flex-shrink-0">
+                              className="w-full whitespace-normal rounded bg-yellow-700 px-3 py-1.5 text-left text-sm font-bold leading-snug hover:bg-yellow-600 disabled:bg-slate-700 md:ml-2 md:w-auto md:flex-shrink-0 md:text-center">
                               升级（{formatStarItemCostWithTier(cost)}）
                             </button>
                           );

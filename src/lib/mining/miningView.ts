@@ -8,7 +8,8 @@
  *   · 未探明的星球**不列**（迷雾：`knowledge.isNodeDiscovered`，见 AGENTS §九）；
  *   · 在途文案 = 「还有 N 回合抵达」，**N 下限 1**（与 `expeditionEtaText` 同口径，绝不出现 0）；
  *   · 排序 = **有事的排前面**（警报 > 停产 > 在途 > 正常 > 仓满 > 未占有），见 AGENTS/文档 §12.8 H3；
- *   · 星产数量一律读 `state.mining.goods`（唯一真值），本文件不缓存任何数量。
+ *   · 星产数量一律读 `state.mining.goods`（唯一真值），本文件不缓存任何数量；
+ *   · 清剿胜利 → 清剿舰队自动驻守并恢复产出；`halted + raidersCleared` 仅旧存档 legacy，新流程不进入。
  */
 
 import type { GameState } from '@/types/game';
@@ -240,6 +241,8 @@ export function miningOverview(state: GameState): MiningOverviewView {
       tone = 'info';
     } else if (site.state === 'halted') {
       tone = 'danger';
+      // 旧存档 legacy：`halted + raidersCleared` 只可能来自旧流程（清剿胜利曾只清标记不恢复）。
+      // 新流程清剿胜利直接 normal 并自动驻守，这里保留「待重新部署」分支只为旧档还能恢复。
       if (site.raidersCleared) {
         stateLabel = '停产 · 待重新部署';
         detailText = `${stockText} · 劫掠队已清剿，重新部署才能恢复产出`;
@@ -250,7 +253,7 @@ export function miningOverview(state: GameState): MiningOverviewView {
         detailText = `${stockText} · ${MINING_RAID_ENEMY_NAME}占住了矿口`;
         actionKind = 'rescue';
         actionLabel = '派舰队清剿（虫洞 1 回合）';
-        if (site.rescueTurnsLeft > 0) actionHint = '清剿舰队还在虫洞里';
+        if (site.rescueFleetId || site.rescueTurnsLeft > 0) actionHint = '清剿舰队还在虫洞里';
         else if (site.rescueCooldownUntil > state.turn) {
           actionHint = `虫洞冷却中，还要 ${site.rescueCooldownUntil - state.turn} 回合`;
         }
@@ -263,7 +266,7 @@ export function miningOverview(state: GameState): MiningOverviewView {
         tone = 'warn';
         actionKind = 'rescue';
         actionLabel = '派舰队清剿（虫洞 1 回合）';
-        if (site.rescueTurnsLeft > 0) actionHint = '清剿舰队还在虫洞里';
+        if (site.rescueFleetId || site.rescueTurnsLeft > 0) actionHint = '清剿舰队还在虫洞里';
         else if (site.rescueCooldownUntil > state.turn) {
           actionHint = `虫洞冷却中，还要 ${site.rescueCooldownUntil - state.turn} 回合`;
         }

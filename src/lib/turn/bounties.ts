@@ -22,6 +22,7 @@ import { ALL_MATERIAL_IDS, getMaterialName } from '@/data/materialNames';
 import { famineHalveGold } from '@/lib/turn/shipTurn';
 import { pushGoldLog } from '@/lib/turn/goldLog';
 import { isFleetOnExpedition, libraryShipCount } from '@/lib/battle/hangar';
+import { findMiningAssignment, miningAssignmentReason } from '@/lib/mining/miningTurn';
 import { getTurnsUntil } from './expiry';
 
 // ---------------- 常量（唯一真值；改数值只改这一段）----------------
@@ -339,8 +340,9 @@ export function canAcceptBounty(state: GameState, defId: string): BountyCheck {
 
 /**
  * 能不能出击（**UI 与 reducer 共用**）：这条得已接、未过期、没在打；舰队得存在、非空、
- * 不带防守标签、不在出征途中（后两条复用既有唯一真值：`fleet.defending` 与
- * `lib/battle/hangar.isFleetOnExpedition`，不在这里另写一份）。
+ * 不带防守标签、不在出征途中、**不在矿点任务中（驻守 / 占点在途 / 清剿在途）**。
+ * 后两条复用既有唯一真值：`fleet.defending`、`lib/battle/hangar.isFleetOnExpedition`
+ * 与 `lib/mining/miningTurn.findMiningAssignment`，不在这里另扫一份状态。
  */
 export function canStartBountyBattle(state: GameState, defId: string, fleetId: string): BountyCheck {
   const def = getBountyDef(defId);
@@ -361,6 +363,9 @@ export function canStartBountyBattle(state: GameState, defId: string, fleetId: s
   if (fleet.shipIds.length === 0) return deny('这支舰队没有战舰，出击不能空手');
   if (fleet.defending) return deny('带防守标签的舰队留守，不能出击');
   if (isFleetOnExpedition(state, fleet.id)) return deny('这支舰队正在出征途中，不能出击');
+  // 矿点占用与出征共用同一份唯一判据 + 同一句中文原因（守卫与 MercenaryBoard 按钮都读这里）。
+  const mining = findMiningAssignment(state, fleet.id);
+  if (mining) return deny(miningAssignmentReason(mining));
   return CHECK_OK;
 }
 

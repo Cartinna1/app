@@ -87,6 +87,7 @@ import {
   canStartRescue,
   findMiningAssignment,
   processMiningTurn,
+  pruneInvalidGarrisons,
   recallGarrison,
   resolveGarrisonBattle,
   resolveRescue,
@@ -710,15 +711,21 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         const goodName = def?.name ?? '矿点';
         // 结算规则（唯一真值在 lib/mining/miningTurn）：
         //   · 守军防守战  → resolveGarrisonBattle（赢 = 保持正常；输 = 进宽限 2 回合）
-        //   · 虫洞清剿战  → resolveRescue（宽限内赢 = 直接恢复；停产期赢 = 仍需重新部署；输 = 维持停产）
+        //   · 虫洞清剿战  → resolveRescue（胜利 = 直接恢复 normal 且清剿舰队自动驻守；输 = 维持停产/宽限，不自动驻守）
         //   两条**按 kind 分开调**，避免"清剿打输却进了宽限期"这种串味。
         const kind = state.miningBattleKind ?? 'rescue';
-        const mining = kind === 'garrison'
+        const resolved = kind === 'garrison'
           ? resolveGarrisonBattle(state.mining, miningNode, won)
           : resolveRescue(state.mining, miningNode, won);
+        // 战损已在上面的 removeLostShips 写回 fleets：若驻守舰队全灭 / 已不存在，必须清掉 garrison 位
+        // （否则空壳舰队成为幽灵守军，下一次劫掠会以为有守军、不走宽限）。
+        const mining = pruneInvalidGarrisons(resolved, fleets);
+        const rescueFleetId = state.mining.sites[miningNode]?.rescueFleetId ?? null;
+        const autoGarrisoned = won && kind === 'rescue' && !!rescueFleetId
+          && mining.sites[miningNode]?.garrisonFleetId === rescueFleetId;
         const detail = won
-          ? site?.state === 'halted' && kind === 'rescue'
-            ? `${goodName}：击退${MINING_RAID_ENEMY_NAME}，但矿点仍需重新部署才恢复产出`
+          ? autoGarrisoned
+            ? `${goodName}：击退${MINING_RAID_ENEMY_NAME}，清剿舰队自动驻守，矿点恢复产出`
             : `${goodName}：击退${MINING_RAID_ENEMY_NAME}，矿点恢复产出`
           : `${goodName}：${kind === 'garrison' ? '防守战失利' : '清剿失利'}，${MINING_RAID_ENEMY_NAME}仍在，产出继续停摆`;
         return {
@@ -1090,6 +1097,8 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       //   · 产出 / 仓满 / 宽限递减 / 停产 / 占点抵达 / 清剿计时 —— 全部由 processMiningTurn 一处算
       //   · 星产建筑每回合吃料（§15.3：**先扣星产 → 再算效果**），供料结果写回 BuildingInstance.starved
       //   · 战斗请求：**本回合最多接一场**（state.battle 非空时整轮不接，战斗完的下一回合会再判）
+      //   · `battleBusy` = 本 TICK 开始时是否已有战斗（例如同批出征自动开战）：跳过 ⑥ 劫掠掷点，
+      //     避免生成注定被 `if (!next.battle)` 丢掉的 garrisonBattles；到点的清剿请求仍保留待战可重试。
       const colony = state.ships[0]?.colony;
       const r = processMiningTurn(state.mining, {
         turn: state.turn,
@@ -1100,6 +1109,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         // 已建成且已入驻的星产建筑（停摆的也照吃：补上料当回合立即恢复）
         starBuildings: starUpkeepTargets(colony),
         rng: Math.random,
+        battleBusy: !!state.battle,
       });
       // 把本回合的供料结果落到建筑实例上（唯一写入点；效果开关读 isStarBuildingActive）
       const starvedDefIds = Object.keys(r.starBuildingFed);

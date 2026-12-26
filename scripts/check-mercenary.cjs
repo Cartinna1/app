@@ -396,6 +396,44 @@ const eq = (a, b) => J(a) === J(b);
   const emptyCheck = B.canStartBountyBattle(emptyFleet, 'bty_p1', 'fleet_test');
   check(!emptyCheck.ok && emptyCheck.reason === '这支舰队没有战舰，出击不能空手', '空舰队 → 被拒', J(emptyCheck));
 
+  // ---------- ⑪b 矿点任务占用 → 不可出击悬赏（garrison / deploy / rescue 同一份判据） ----------
+  console.log('\n[11b] 矿点任务中的舰队不能出击悬赏（驻守 / 占点在途 / 清剿在途）');
+  {
+    const MT = await import('@/lib/mining/miningTurn');
+    const slotSite = (kind) => {
+      const empty = MT.createEmptySite();
+      if (kind === 'garrison') return { ...empty, state: 'normal', source: 'claimed', garrisonFleetId: 'fleet_test' };
+      if (kind === 'deploy') return { ...empty, state: 'deploying', source: 'claimed', deployTurnsLeft: 2, deployFleetId: 'fleet_test' };
+      return { ...empty, state: 'halted', source: 'claimed', rescueTurnsLeft: 1, rescueFleetId: 'fleet_test' };
+    };
+    for (const kind of ['garrison', 'deploy', 'rescue']) {
+      const st = {
+        ...readyState,
+        mining: { ...readyState.mining, sites: { ...readyState.mining.sites, c_polar: slotSite(kind) } },
+      };
+      const gate = B.canStartBountyBattle(st, 'bty_p1', 'fleet_test');
+      check(!gate.ok && /矿点/.test(gate.reason) && /出击/.test(gate.reason),
+        '⑪b-' + kind + '：矿点占用 → canStartBountyBattle 拒绝，原因说明矿点任务中不能出击', J(gate));
+      const blocked = gameReducer(st, { type: 'START_BOUNTY_BATTLE', defId: 'bty_p1', fleetId: 'fleet_test' });
+      check(blocked.battle === null && blocked.bountyBattleId === null
+        && blocked.bounties === st.bounties && blocked.fleets === st.fleets && blocked.mining === st.mining
+        && blocked.ships === st.ships && eq(blocked.bounties.active, st.bounties.active)
+        && eq(blocked.eventLog[0] && [blocked.eventLog[0].event, blocked.eventLog[0].detail], ['出击被拒', gate.reason]),
+        '⑪b-' + kind + '：reducer START_BOUNTY_BATTLE 被拒 → 战斗/悬赏/舰队/矿点状态原样，只记一条原因事件', J(lastLog(blocked)));
+    }
+    const freeCheck = B.canStartBountyBattle(readyState, 'bty_p1', 'fleet_test');
+    check(freeCheck.ok === true, '⑪b-4 对照：空闲舰队仍可出击', J(freeCheck));
+    const fsM = require('fs');
+    const pathM = require('path');
+    const bountySrc = fsM.readFileSync(pathM.join(__dirname, '..', 'src', 'lib', 'turn', 'bounties.ts'), 'utf8');
+    check(/findMiningAssignment\(state, fleet\.id\)/.test(bountySrc) && /miningAssignmentReason\(mining\)/.test(bountySrc),
+      '⑪b-5 canStartBountyBattle 复用 mining.findMiningAssignment + miningAssignmentReason（不另扫 sites）');
+    check(/if \(mining\) return deny\(miningAssignmentReason\(mining\)\)/.test(bountySrc)
+      && /canStartBountyBattle\(state, defId, effectiveFleetId\)/.test(
+        fsM.readFileSync(pathM.join(__dirname, '..', 'src', 'components', 'battle', 'MercenaryBoard.tsx'), 'utf8')),
+      '⑪b-6 守卫与 MercenaryBoard 的按钮原因同源（都走 canStartBountyBattle）');
+  }
+
   // ---------- ⑫ 胜利结算 ----------
   console.log('\n[12] 胜利结算（END_BATTLE：报酬 / 移除 / 冷却 / 事件 / 清 bountyBattleId）');
   const winFrom = (st, winner) => ({ ...st, battle: { ...st.battle, winner, over: true, reason: 'test' } });
@@ -877,7 +915,6 @@ const eq = (a, b) => J(a) === J(b);
   console.error('脚本异常：', e);
   process.exitCode = 1;
 });
-
 
 
 

@@ -11,7 +11,8 @@
      ⑤ 仓满暂停（且每 5 回合才提示一次）
      ⑥ 矿区劫掠：全局 8%、无守军进宽限、有守军自动开战
      ⑦ 宽限归零 → 停产
-     ⑧ 清剿：宽限内赢 = 直接恢复；停产期赢 = 仍停产（需重新部署）
+     ⑧ 清剿：胜负判定（新裁定：胜利自动驻守并恢复产出、失败维持；旧存档 legacy 重新部署兼容）
+     ⑧b 清剿到点可重试待战（战斗位被占不丢请求）/ battleBusy 跳过劫掠掷点
      ⑨ 虫洞固定 1 回合 + 同矿点 10 回合冷却
      ⑩ 殖民地星球：自动占有、不被矿区劫掠
      ⑪ 存档：v10 / buildSaveData 带 mining / 旧档兜底 / 非法值清洗
@@ -171,7 +172,7 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check(g3.mining.goods.frost_crystal === beforeGoods, '停产期间不产');
 
   // ============ ⑧ 清剿 ============
-  console.log('\n=== ⑧ 清剿（两段） ===');
+  console.log('\n=== ⑧ 清剿（新裁定：胜利自动驻守并恢复；失败维持；legacy 重新部署兼容） ===');
   const haltedSite = g2.mining;
   check(MT.canStartRescue(haltedSite, 'c_polar', 3).ok === true, '停产且有劫掠队 → 可以清剿');
   const rescuing = MT.startRescue(haltedSite, 'c_polar', 'fleet-r', 3);
@@ -181,29 +182,91 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const rescueTick = MT.processMiningTurn(rescuing, { turn: 4, colonyNodeId: null, hasOutpost: false, rng: noRaid });
   check(rescueTick.rescueBattles.length === 1 && rescueTick.rescueBattles[0].fleetId === 'fleet-r', '抵达 → 需要开清剿战');
   const wonHalted = MT.resolveRescue(rescueTick.mining, 'c_polar', true);
-  check(wonHalted.sites.c_polar.state === 'halted', '停产期打赢 → **仍停产**');
-  check(wonHalted.sites.c_polar.raidersCleared === true, '但劫掠队已清剿');
-  check(MT.needsRedeploy(wonHalted.sites.c_polar) === true, 'needsRedeploy = true');
-  check(MT.canStartRescue(wonHalted, 'c_polar', 20).ok === false, '已清剿 → 拒绝再清剿（给出重新部署原因）');
-  // 停产且**未清剿** → 不能直接重新部署；停产但**已清剿** → 可以（重新部署就是恢复途径）
+  check(wonHalted.sites.c_polar.state === 'normal', '停产期清剿打赢 → 直接恢复 normal（不再需重新部署）');
+  check(wonHalted.sites.c_polar.graceTurns === 0 && wonHalted.sites.c_polar.raidersCleared === false
+    && wonHalted.sites.c_polar.rescueTurnsLeft === 0, '胜利清掉宽限 / 清剿标记 / 倒计时');
+  check(wonHalted.sites.c_polar.garrisonFleetId === 'fleet-r' && wonHalted.sites.c_polar.rescueFleetId === null,
+    '清剿舰队自动驻守、清剿槽位清空');
+  check(MT.needsRedeploy(wonHalted.sites.c_polar) === false, 'needsRedeploy = false（新流程不进 legacy 待重新部署态）');
+  check(MT.findMiningAssignment({ mining: wonHalted }, 'fleet-r')?.kind === 'garrison', 'win 后 findMiningAssignment → garrison');
+  check(MT.canStartRescue(wonHalted, 'c_polar', 20).ok === false, '已恢复且无劫掠 → 拒绝再清剿');
   check(MT.canStartDeploy(g2.mining, 'c_polar', null).ok === false, '停产未清剿前不能直接重新部署');
-  check(MT.canStartDeploy(wonHalted, 'c_polar', null).ok === true, '停产但已清剿 → 允许重新部署');
+  check(MT.canStartDeploy(wonHalted, 'c_polar', null).ok === false, '已恢复 normal → 不需要也不能重新部署');
 
-  // 宽限内清剿 → 直接恢复
-  let alert = clone(onlyPolarNormal);
-  alert.sites.c_polar.graceTurns = 2;
-  const wonAlert = MT.resolveRescue(alert, 'c_polar', true);
+  // 旧存档 legacy：停产 + raidersCleared=true 仅可能来自旧流程。人工构造它验证兼容路径仍能重新部署。
+  const legacySite = { ...wonHalted.sites.c_polar, state: 'halted', raidersCleared: true, garrisonFleetId: null };
+  const legacyWon = { ...wonHalted, sites: { ...wonHalted.sites, c_polar: legacySite } };
+  check(MT.needsRedeploy(legacySite) === true, 'legacy：人工构造的 halted + raidersCleared 仍视为待重新部署');
+  const legacyRescue = MT.canStartRescue(legacyWon, 'c_polar', 20);
+  check(legacyRescue.ok === false && /重新部署/.test(legacyRescue.reason || ''),
+    'legacy：拒绝重复清剿，并提示重新部署', legacyRescue.reason);
+  check(MT.canStartDeploy(legacyWon, 'c_polar', null).ok === true, 'legacy：停产但已清剿 → 允许重新部署');
+
+  // 宽限内清剿打赢 → 同样直接恢复并自动驻守
+  const alertWinMining = clone(onlyPolarNormal);
+  alertWinMining.sites.c_polar.graceTurns = 2;
+  const alertRescuing = MT.startRescue(alertWinMining, 'c_polar', 'fleet-a', 3);
+  const wonAlert = MT.resolveRescue(alertRescuing, 'c_polar', true);
   check(wonAlert.sites.c_polar.state === 'normal' && wonAlert.sites.c_polar.graceTurns === 0, '宽限内打赢 → 直接恢复 normal');
+  check(wonAlert.sites.c_polar.garrisonFleetId === 'fleet-a' && wonAlert.sites.c_polar.rescueFleetId === null
+    && wonAlert.sites.c_polar.raidersCleared === false, '宽限内打赢同样自动驻守、清空清剿标记');
 
-  // 重新部署 → 抵达 → 恢复产出
-  const redeployed = MT.startDeploy(wonHalted, 'c_polar', 'fleet-2', 1);
+  // 清剿的就是当前驻守舰队本人：startRescue 必须先腾出 garrison 位，否则一直显示驻守 / 清剿中
+  const selfGarrisonMining = {
+    ...alertWinMining,
+    sites: { ...alertWinMining.sites, c_polar: { ...alertWinMining.sites.c_polar, garrisonFleetId: 'fleet-g' } },
+  };
+  const selfRescue = MT.startRescue(selfGarrisonMining, 'c_polar', 'fleet-g', 3);
+  check(selfRescue.sites.c_polar.garrisonFleetId === null && selfRescue.sites.c_polar.rescueFleetId === 'fleet-g',
+    'startRescue 派出驻守舰队本人 → 先清 garrison，改记清剿在途');
+  check(MT.findMiningAssignment({ mining: selfRescue }, 'fleet-g')?.kind === 'rescue',
+    '出征清剿时 findMiningAssignment 不再先命中 garrison（显示清剿中）');
+  const selfRescueTick = MT.processMiningTurn(selfRescue, { turn: 4, colonyNodeId: null, hasOutpost: false, rng: noRaid });
+  const selfWon = MT.resolveRescue(selfRescueTick.mining, 'c_polar', true);
+  check(selfWon.sites.c_polar.garrisonFleetId === 'fleet-g' && selfWon.sites.c_polar.rescueFleetId === null
+    && selfWon.sites.c_polar.state === 'normal', '同 id 清剿成功 → 自动回到 garrison（幂等）');
+  const selfWonAgain = MT.resolveRescue(selfWon, 'c_polar', true);
+  check(eq(selfWonAgain.sites.c_polar, selfWon.sites.c_polar), 'resolveRescue 胜利重复调用幂等');
+
+  // 派另一支清剿：旧 garrison 保留到战斗；胜利后清剿舰队成为新驻守、旧驻守释放；失败保留旧驻守
+  const otherGarrisonMining = {
+    ...alertWinMining,
+    sites: { ...alertWinMining.sites, c_polar: { ...alertWinMining.sites.c_polar, garrisonFleetId: 'fleet-old' } },
+  };
+  const rescueByOther = MT.startRescue(otherGarrisonMining, 'c_polar', 'fleet-new', 3);
+  check(rescueByOther.sites.c_polar.garrisonFleetId === 'fleet-old' && rescueByOther.sites.c_polar.rescueFleetId === 'fleet-new',
+    '派另一支清剿 → 旧驻守保留到结算');
+  const otherRescueTick = MT.processMiningTurn(rescueByOther, { turn: 4, colonyNodeId: null, hasOutpost: false, rng: noRaid });
+  const otherWon = MT.resolveRescue(otherRescueTick.mining, 'c_polar', true);
+  check(otherWon.sites.c_polar.garrisonFleetId === 'fleet-new' && otherWon.sites.c_polar.rescueFleetId === null,
+    '清剿胜利者成为新驻守');
+  check(MT.findMiningAssignment({ mining: otherWon }, 'fleet-old') === null, '旧驻守被释放（不再占任何矿点）');
+  const otherLost = MT.resolveRescue(otherRescueTick.mining, 'c_polar', false);
+  check(otherLost.sites.c_polar.state === 'normal' && otherLost.sites.c_polar.graceTurns === 1
+    && otherLost.sites.c_polar.garrisonFleetId === 'fleet-old' && otherLost.sites.c_polar.rescueFleetId === null
+    && otherLost.sites.c_polar.rescueTurnsLeft === 0,
+    '清剿失败 → 保留原有宽限与旧驻守，不自动换人，清掉清剿占位/倒计时');
+
+  // legacy 重新部署 → 抵达 → 恢复产出
+  const redeployed = MT.startDeploy(legacyWon, 'c_polar', 'fleet-2', 1);
   const redeployArrive = MT.processMiningTurn(redeployed, { turn: 21, colonyNodeId: null, hasOutpost: false, rng: noRaid });
-  check(redeployArrive.mining.sites.c_polar.state === 'normal', '重新部署抵达 → 恢复正常');
-  check(redeployArrive.mining.sites.c_polar.raidersCleared === false, '恢复后清剿标记复位');
+  check(redeployArrive.mining.sites.c_polar.state === 'normal', 'legacy 重新部署抵达 → 恢复正常');
+  check(redeployArrive.mining.sites.c_polar.raidersCleared === false, '恢复后旧清剿标记复位');
 
   // 打输 → 维持停产
   const lostRescue = MT.resolveRescue(rescueTick.mining, 'c_polar', false);
-  check(lostRescue.sites.c_polar.state === 'halted' && lostRescue.sites.c_polar.raidersCleared === false, '清剿打输 → 仍停产');
+  check(lostRescue.sites.c_polar.state === 'halted' && lostRescue.sites.c_polar.raidersCleared === false
+    && lostRescue.sites.c_polar.garrisonFleetId === null && lostRescue.sites.c_polar.rescueFleetId === null
+    && lostRescue.sites.c_polar.rescueTurnsLeft === 0,
+    '停产期清剿打输 → 仍停产，清掉清剿舰队/倒计时，不自动驻守');
+  const failedAlert = MT.resolveRescue({
+    ...alertWinMining,
+    sites: { ...alertWinMining.sites, c_polar: { ...alertWinMining.sites.c_polar, rescueFleetId: 'fleet-b', rescueTurnsLeft: 1 } },
+  }, 'c_polar', false);
+  check(failedAlert.sites.c_polar.state === 'normal' && failedAlert.sites.c_polar.graceTurns === 2
+    && failedAlert.sites.c_polar.rescueFleetId === null && failedAlert.sites.c_polar.rescueTurnsLeft === 0
+    && failedAlert.sites.c_polar.garrisonFleetId === null,
+    '宽限期清剿打输 → 保持 normal + 宽限，清占位且不自动驻守');
 
   // ============ ⑨ 殖民地星球不被劫掠 ============
   console.log('\n=== ⑨ 殖民地星球 ===');
@@ -443,6 +506,7 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const endedGarrison = D({ ...combat, battle: winBattle }, { type: 'END_BATTLE' });
   check(endedGarrison.miningBattleId === null, 'END_BATTLE 清掉 miningBattleId');
   check(endedGarrison.mining.sites.c_polar.state === 'normal', '守军防守战打赢 → 矿点仍正常');
+  check(endedGarrison.mining.sites.c_polar.garrisonFleetId === 'fl-1', '对照：守军尚在 → garrisonFleetId 保留（不误清）');
   check(endedGarrison.eventLog[0].event === '矿区战斗胜利', '写「矿区战斗胜利」事件');
   check(endedGarrison.raid.immuneTurns === 0, '**没有**给殖民地掠夺 20 回合免疫（关键：没被当成掠夺战）');
 
@@ -452,7 +516,15 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check(endedLose.mining.sites.c_polar.graceTurns === MT.MINING_GRACE_TURNS, '守军防守战打输 → 宽限 2 回合', String(endedLose.mining.sites.c_polar.graceTurns));
   check(endedLose.eventLog[0].event === '矿区战斗失利', '写「矿区战斗失利」事件');
 
-  // 虫洞清剿战：停产期打赢 → 仍停产 + raidersCleared
+  // 守军全灭：战损写回后清掉 garrison 位（不留空壳舰队当幽灵守军）；原防守战「打输进宽限」口径不变
+  const wipeBattle = { ...combat.battle, winner: 'enemy', player: { ...combat.battle.player, lost: ['i1', 'i2'] } };
+  const endedWipe = D({ ...combat, battle: wipeBattle }, { type: 'END_BATTLE' });
+  check(endedWipe.fleets.find((f) => f.id === 'fl-1').shipIds.length === 0, '夹具：守军 fl-1 两艘全灭');
+  check(endedWipe.mining.sites.c_polar.garrisonFleetId === null, '守军全灭 → 清空 garrisonFleetId（不留空壳幽灵守军）');
+  check(endedWipe.mining.sites.c_polar.graceTurns === MT.MINING_GRACE_TURNS, '守军全灭仍按原防守战口径进宽限 2 回合');
+
+  // 虫洞清剿战完整回放：START_MINING_RESCUE → TICK_MINING → END_BATTLE 胜利。
+  // 新口径（用户 2026-12 裁定）：无论停产 / 宽限，胜利后清剿舰队自动驻守、矿点立刻恢复产出，不需要重新部署。
   const haltedBase = {
     ...mk(),
     mining: {
@@ -465,6 +537,9 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   };
   const rescueState = D(haltedBase, { type: 'START_MINING_RESCUE', nodeId: 'c_polar', fleetId: 'fl-1' });
   check(rescueState.mining.sites.c_polar.rescueTurnsLeft === MT.MINING_RESCUE_TURNS, 'START_MINING_RESCUE → 虫洞在途 1 回合');
+  check(rescueState.mining.sites.c_polar.garrisonFleetId === null && rescueState.mining.sites.c_polar.rescueFleetId === 'fl-1',
+    'START_MINING_RESCUE → rescueFleetId=fl-1（不占 garrison 槽）');
+  check(MT.findMiningAssignment(rescueState, 'fl-1')?.kind === 'rescue', '在途时占用类型 = rescue（不是驻守）');
   check(rescueState.eventLog[0].event === '紧急虫洞跃迁', '写虫洞事件');
   const rndBackup2 = Math.random;
   Math.random = () => 0.99; // 不触发新的劫掠
@@ -474,9 +549,285 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check(rescueTick2.miningBattleKind === 'rescue', 'miningBattleKind = rescue');
   const winRescue = { ...rescueTick2.battle, winner: 'player', player: { ...rescueTick2.battle.player, lost: [] } };
   const endedRescue = D({ ...rescueTick2, battle: winRescue }, { type: 'END_BATTLE' });
-  check(endedRescue.mining.sites.c_polar.state === 'halted', '停产期清剿打赢 → **仍停产**');
-  check(endedRescue.mining.sites.c_polar.raidersCleared === true, '但劫掠队已清剿（等重新部署）');
-  check(/仍需重新部署/.test(endedRescue.eventLog[0].detail), '事件文案点明「仍需重新部署」', endedRescue.eventLog[0].detail);
+  const rescueSiteAfter = endedRescue.mining.sites.c_polar;
+  check(rescueSiteAfter.state === 'normal', '停产期清剿打赢 → 直接 normal（不再停产）');
+  check(rescueSiteAfter.graceTurns === 0 && rescueSiteAfter.raidersCleared === false && rescueSiteAfter.rescueTurnsLeft === 0,
+    '胜利后 graceTurns=0 / raidersCleared=false / rescueTurnsLeft=0');
+  check(rescueSiteAfter.garrisonFleetId === 'fl-1' && rescueSiteAfter.rescueFleetId === null,
+    '清剿舰队 fl-1 自动驻守、清剿槽位清空');
+  check(MT.findMiningAssignment(endedRescue, 'fl-1')?.kind === 'garrison', 'findMiningAssignment → garrison');
+  check(MT.needsRedeploy(rescueSiteAfter) === false, 'needsRedeploy = false（新流程不再进入 legacy 待重新部署态）');
+  check(MT.canStartRescue(endedRescue.mining, 'c_polar', endedRescue.turn).ok === false, '胜利后 canStartRescue = false（已恢复 / 冷却中）');
+  check(MT.canStartDeploy(endedRescue.mining, 'c_polar', 'c_ocean').ok === false, '胜利后 canStartDeploy = false（不需要重新部署）');
+  check(endedRescue.eventLog[0].event === '矿区战斗胜利'
+    && /清剿舰队自动驻守/.test(endedRescue.eventLog[0].detail)
+    && /矿点恢复产出/.test(endedRescue.eventLog[0].detail),
+    'END_BATTLE 胜利事件文案：击退劫掠队，清剿舰队自动驻守，矿点恢复产出', endedRescue.eventLog[0].detail);
+  check(endedRescue.miningBattleId === null && endedRescue.miningBattleKind === null && endedRescue.bountyBattleId === null,
+    '第一次 END_BATTLE 已清运行期标记（miningBattleId/Kind、bountyBattleId）');
+  check(!!endedRescue.battle && !!endedRescue.battle.settlement, '第一段结算保留战斗结算面板（battle.settlement）');
+
+  // 第二次 END_BATTLE 只关结算画面；矿点状态与驻守不丢
+  const closedRescue = D(endedRescue, { type: 'END_BATTLE' });
+  check(closedRescue.battle === null, '第二次 END_BATTLE 关闭结算画面');
+  const closedRescueSite = closedRescue.mining.sites.c_polar;
+  check(closedRescueSite.state === 'normal' && closedRescueSite.garrisonFleetId === 'fl-1'
+    && closedRescueSite.rescueFleetId === null && closedRescueSite.raidersCleared === false,
+    '第二次关闭后仍在：normal + fl-1 驻守 + 无清剿占位');
+  const HG12 = await import('@/lib/battle/hangar');
+  const rescuedRow = HG12.fleetRows(closedRescue).find((r) => r.id === 'fl-1');
+  check(!!rescuedRow && rescuedRow.miningLabel === '驻守矿点' && rescuedRow.onMining === true,
+    '胜利后 garrison 舰队的占用徽章 = 驻守矿点（不再显示清剿中）', rescuedRow && rescuedRow.miningLabel);
+  check(MT.canRecallGarrison(closedRescue, 'c_polar').ok === true, '战斗关闭后可正常召回驻守舰队');
+  const recalledAfterRescue = D(closedRescue, { type: 'RECALL_MINING', nodeId: 'c_polar' });
+  check(recalledAfterRescue.mining.sites.c_polar.garrisonFleetId === null
+    && MT.findMiningAssignment(recalledAfterRescue, 'fl-1') === null
+    && HG12.fleetRows(recalledAfterRescue).find((r) => r.id === 'fl-1')?.miningLabel === '',
+    'RECALL_MINING 清掉驻守位、舰队恢复空闲（徽章清空）');
+
+  // 恢复产出：不需要任何 startDeploy，胜利后的下一个 TICK_MINING 就产矿
+  const rndBackupProduce = Math.random;
+  Math.random = () => 0.99; // 取产出上限；不触发新劫掠
+  const producedAfterRescue = D(closedRescue, { type: 'TICK_MINING' });
+  Math.random = rndBackupProduce;
+  check(producedAfterRescue.mining.goods.frost_crystal > 0,
+    '胜利后下一个 TICK_MINING 真的恢复产矿（无需 startDeploy）', String(producedAfterRescue.mining.goods.frost_crystal));
+  check(producedAfterRescue.mining.sites.c_polar.state === 'normal'
+    && producedAfterRescue.mining.sites.c_polar.garrisonFleetId === 'fl-1', '恢复产出后仍 normal + fl-1 自动驻守');
+
+  // 清剿失败：维持停产、清掉清剿占位/倒计时、不自动驻守
+  const loseRescueBattle = { ...rescueTick2.battle, winner: 'enemy', player: { ...rescueTick2.battle.player, lost: [] } };
+  const endedRescueLose = D({ ...rescueTick2, battle: loseRescueBattle }, { type: 'END_BATTLE' });
+  const loseRescueSite = endedRescueLose.mining.sites.c_polar;
+  check(loseRescueSite.state === 'halted' && loseRescueSite.raidersCleared === false
+    && loseRescueSite.garrisonFleetId === null && loseRescueSite.rescueFleetId === null
+    && loseRescueSite.rescueTurnsLeft === 0, '清剿失败 → 停产维持，清掉清剿占位/倒计时，不自动驻守');
+  check(endedRescueLose.eventLog[0].event === '矿区战斗失利' && /清剿失利/.test(endedRescueLose.eventLog[0].detail),
+    'END_BATTLE 清剿失败文案保持', endedRescueLose.eventLog[0].detail);
+
+  // 清剿判胜但舰队全灭：恢复产出，但 garrison 位必须清空（不留空壳幽灵守军）；事件不谎称自动驻守
+  const winRescueWiped = { ...winRescue, player: { ...winRescue.player, lost: ['i1', 'i2'] } };
+  const endedWipeRescue = D({ ...rescueTick2, battle: winRescueWiped }, { type: 'END_BATTLE' });
+  const wipeRescueSite = endedWipeRescue.mining.sites.c_polar;
+  check(endedWipeRescue.fleets.find((f) => f.id === 'fl-1').shipIds.length === 0, '夹具：清剿舰队两艘全灭但战斗判胜');
+  check(wipeRescueSite.state === 'normal' && wipeRescueSite.garrisonFleetId === null && wipeRescueSite.rescueFleetId === null,
+    '清剿胜利但清剿舰队全灭 → normal 恢复产出但 garrisonFleetId 清空（不留空壳）');
+  check(/矿点恢复产出/.test(endedWipeRescue.eventLog[0].detail) && !/自动驻守/.test(endedWipeRescue.eventLog[0].detail),
+    '清剿全灭时胜利事件不谎称自动驻守', endedWipeRescue.eventLog[0].detail);
+
+  // 直接验 pruneInvalidGarrisons：舰队已不存在 → 清空；舰队有舰 → 原样返回同一引用（不误伤）
+  const orphanMining = MT.createInitialMiningState();
+  orphanMining.sites.c_polar = {
+    ...MT.createEmptySite(), state: 'normal', source: 'claimed', garrisonFleetId: 'ghost',
+  };
+  check(MT.pruneInvalidGarrisons(orphanMining, []).sites.c_polar.garrisonFleetId === null,
+    'pruneInvalidGarrisons：驻守舰队已不存在 → 清空 garrisonFleetId');
+  const liveGarrisonMining = {
+    ...orphanMining,
+    sites: { ...orphanMining.sites, c_polar: { ...orphanMining.sites.c_polar, garrisonFleetId: 'fl-live' } },
+  };
+  check(MT.pruneInvalidGarrisons(liveGarrisonMining, [{ id: 'fl-live', shipIds: ['i1'] }]) === liveGarrisonMining,
+    'pruneInvalidGarrisons：驻守舰队仍有战舰 → 无变化、原样返回同一引用');
+
+  // ============ ⑫b 清剿到点待战 / 战斗位冲突 / battleBusy ============
+  console.log('\n=== ⑫b 清剿到点可重试待战 / battleBusy 跳劫掠 ===');
+  const r2Backup = Math.random;
+  const r2Rng = (val) => () => val;
+
+  // a) 清剿到点但已有 battle（如同批出征自动开战先占了唯一战斗位）：不覆盖、不丢请求
+  const r2PendingInput = { ...rescueState, battle: { ...combat.battle } };
+  Math.random = r2Rng(0.99);
+  const r2PendingTick = D(r2PendingInput, { type: 'TICK_MINING' });
+  Math.random = r2Backup;
+  check(r2PendingTick.battle === r2PendingInput.battle
+    && !r2PendingTick.miningBattleId && !r2PendingTick.miningBattleKind,
+    'a1) 已有 battle 时 TICK_MINING：不覆盖现有战斗，也不起矿点战');
+  const r2PendingSite = r2PendingTick.mining.sites.c_polar;
+  check(r2PendingSite.rescueFleetId === 'fl-1' && r2PendingSite.rescueTurnsLeft === 0
+    && r2PendingSite.state === 'halted',
+    'a2) 到点但没抢到战斗位：rescueFleetId 保留、rescueTurnsLeft=0、矿点仍停产');
+  check(MT.findMiningAssignment(r2PendingTick, 'fl-1')?.kind === 'rescue',
+    'a3) 待战期间舰队仍算清剿占用');
+  const r2PendingCleared = { ...r2PendingTick, battle: null };
+  Math.random = r2Rng(0.99);
+  const r2PendingOpened = D(r2PendingCleared, { type: 'TICK_MINING' });
+  Math.random = r2Backup;
+  check(!!r2PendingOpened.battle && r2PendingOpened.miningBattleId === 'c_polar'
+    && r2PendingOpened.miningBattleKind === 'rescue'
+    && eq(r2PendingOpened.battle.player.pool, ['i1', 'i2']),
+    'a4) 已有战斗清空后下一次 TICK_MINING 重试并建清剿战（miningBattleKind=rescue）');
+  check(r2PendingOpened.mining.sites.c_polar.rescueFleetId === 'fl-1'
+    && r2PendingOpened.mining.sites.c_polar.rescueTurnsLeft === 0,
+    'a5) 清剿战真正开始前 rescueFleetId 仍保留（由 END_BATTLE→resolveRescue 清）');
+
+  // c) 读档/丢 battle 形态：battle=null + rescueTurnsLeft=0 + rescueFleetId 非空 → 再次请求开战
+  const r2ReloadInput = {
+    ...haltedBase,
+    battle: null,
+    mining: {
+      ...haltedBase.mining,
+      sites: {
+        ...haltedBase.mining.sites,
+        c_polar: { ...haltedBase.mining.sites.c_polar, rescueFleetId: 'fl-1', rescueTurnsLeft: 0 },
+      },
+    },
+  };
+  Math.random = r2Rng(0.99);
+  const r2ReloadTick = D(r2ReloadInput, { type: 'TICK_MINING' });
+  Math.random = r2Backup;
+  check(!!r2ReloadTick.battle && r2ReloadTick.miningBattleId === 'c_polar'
+    && r2ReloadTick.miningBattleKind === 'rescue'
+    && eq(r2ReloadTick.battle.player.pool, ['i1', 'i2']),
+    'c) 读档形态 battle=null + rescueTurnsLeft=0 + rescueFleetId 非空 → TICK_MINING 重新开清剿战');
+  check(r2ReloadTick.mining.sites.c_polar.rescueTurnsLeft === 0,
+    'c2) 待战倒计时保持 0（不会减成负数）');
+
+  // b) 两个矿点同回合清剿到点：每回合只开一场，未开的那处仍待战，下一 TICK 再开它
+  const r2TwoHaltedBase = {
+    ...haltedBase,
+    fleets: [...haltedBase.fleets, { id: 'fl-2', name: '舰队 2', shipIds: ['i3', 'i4'], defending: false }],
+    cardLibrary: [...haltedBase.cardLibrary, 'i3', 'i4'],
+    mining: {
+      ...haltedBase.mining,
+      sites: {
+        ...haltedBase.mining.sites,
+        c_polar: { ...MT.createEmptySite(), state: 'halted', source: 'claimed' },
+        c_ruin: { ...MT.createEmptySite(), state: 'halted', source: 'claimed' },
+      },
+    },
+  };
+  let r2TwoState = D(r2TwoHaltedBase, { type: 'START_MINING_RESCUE', nodeId: 'c_polar', fleetId: 'fl-1' });
+  r2TwoState = D(r2TwoState, { type: 'START_MINING_RESCUE', nodeId: 'c_ruin', fleetId: 'fl-2' });
+  check(r2TwoState.mining.sites.c_polar.rescueTurnsLeft === 1
+    && r2TwoState.mining.sites.c_ruin.rescueTurnsLeft === 1,
+    'b0) 夹具：两个矿点同回合各有一支清剿舰队到点（倒计时 1）');
+  Math.random = r2Rng(0.99);
+  const r2TwoTick1 = D(r2TwoState, { type: 'TICK_MINING' });
+  Math.random = r2Backup;
+  check(r2TwoTick1.miningBattleId === 'c_polar' && r2TwoTick1.miningBattleKind === 'rescue'
+    && eq(r2TwoTick1.battle.player.pool, ['i1', 'i2']),
+    'b1) 两矿点同回合到点：本回合只开一场（迭代顺序第一处 c_polar）');
+  check(r2TwoTick1.mining.sites.c_ruin.rescueFleetId === 'fl-2'
+    && r2TwoTick1.mining.sites.c_ruin.rescueTurnsLeft === 0
+    && r2TwoTick1.mining.sites.c_ruin.state === 'halted',
+    'b2) 第二处没抢到战斗位：fl-2 仍待战（rescueFleetId 保留、倒计时 0），请求不丢');
+  const r2TwoWin1 = { ...r2TwoTick1.battle, winner: 'player', player: { ...r2TwoTick1.battle.player, lost: [] } };
+  const r2TwoEnd1 = D({ ...r2TwoTick1, battle: r2TwoWin1 }, { type: 'END_BATTLE' });
+  const r2TwoClosed1 = D(r2TwoEnd1, { type: 'END_BATTLE' });
+  check(r2TwoClosed1.battle === null && r2TwoClosed1.mining.sites.c_polar.state === 'normal'
+    && r2TwoClosed1.mining.sites.c_polar.garrisonFleetId === 'fl-1',
+    'b3) 第一场清剿结算并关闭后：c_polar normal + fl-1 驻守');
+  Math.random = r2Rng(0.99);
+  const r2TwoTick2 = D(r2TwoClosed1, { type: 'TICK_MINING' });
+  Math.random = r2Backup;
+  check(r2TwoTick2.miningBattleId === 'c_ruin' && r2TwoTick2.miningBattleKind === 'rescue'
+    && eq(r2TwoTick2.battle.player.pool, ['i3', 'i4']),
+    'b4) 下一次 TICK_MINING 再开第二处清剿战（fl-2 / c_ruin）');
+  check(r2TwoTick2.mining.sites.c_polar.state === 'normal'
+    && r2TwoTick2.mining.sites.c_polar.garrisonFleetId === 'fl-1',
+    'b5) 开第二场不影响第一处已恢复 normal + 驻守');
+  const r2TwoWin2 = { ...r2TwoTick2.battle, winner: 'player', player: { ...r2TwoTick2.battle.player, lost: [] } };
+  const r2TwoEnd2 = D({ ...r2TwoTick2, battle: r2TwoWin2 }, { type: 'END_BATTLE' });
+  check(r2TwoEnd2.mining.sites.c_ruin.state === 'normal'
+    && r2TwoEnd2.mining.sites.c_ruin.garrisonFleetId === 'fl-2',
+    'b6) 第二场清剿胜利 → c_ruin normal + fl-2 自动驻守（两场依次都能结算）');
+
+  // d) 待战期间 canStartRescue 拒绝再派（不覆盖原清剿舰队），view actionHint 同口径
+  const r2GuardBase = {
+    ...haltedBase,
+    fleets: [...haltedBase.fleets, { id: 'fl-2', name: '备用队', shipIds: ['i3'], defending: false }],
+    cardLibrary: [...haltedBase.cardLibrary, 'i3'],
+  };
+  const r2GuardSite = {
+    ...MT.createEmptySite(), state: 'halted', source: 'claimed',
+    rescueFleetId: 'fl-1', rescueTurnsLeft: 0, rescueCooldownUntil: 0,
+  };
+  const r2GuardState = {
+    ...r2GuardBase,
+    mining: { ...r2GuardBase.mining, sites: { ...r2GuardBase.mining.sites, c_polar: r2GuardSite } },
+  };
+  const r2GuardCheck = MT.canStartRescue(r2GuardState.mining, 'c_polar', 5);
+  check(r2GuardCheck.ok === false && /清剿舰队还在虫洞里|虫洞|清剿/.test(r2GuardCheck.reason || ''),
+    'd1) 待战期间（rescueTurnsLeft=0 但 rescueFleetId 非空）canStartRescue 拒绝再派', r2GuardCheck.reason);
+  const r2GuardDispatch = D(r2GuardState, { type: 'START_MINING_RESCUE', nodeId: 'c_polar', fleetId: 'fl-2' });
+  check(r2GuardDispatch.mining.sites.c_polar.rescueFleetId === 'fl-1'
+    && r2GuardDispatch.mining.sites.c_polar.rescueTurnsLeft === 0,
+    'd2) 待战期间派另一支舰队会被 reducer 守卫拒绝（不覆盖原 rescueFleetId）');
+  const r2MV = await import('@/lib/mining/miningView');
+  const r2PendingRow = r2MV.miningOverview(r2GuardState).rows.find((r) => r.nodeId === 'c_polar');
+  check(!!r2PendingRow && r2PendingRow.actionKind === 'rescue'
+    && /虫洞|清剿/.test(r2PendingRow.actionHint || ''),
+    'd3) 待战时 miningView 的 actionHint 与守卫同口径（仍给清剿占用提示）', r2PendingRow && r2PendingRow.actionHint);
+  const r2GuardGraceState = {
+    ...r2GuardState,
+    mining: {
+      ...r2GuardState.mining,
+      sites: {
+        ...r2GuardState.mining.sites,
+        c_polar: { ...r2GuardSite, state: 'normal', graceTurns: 2 },
+      },
+    },
+  };
+  const r2GraceCheck = MT.canStartRescue(r2GuardGraceState.mining, 'c_polar', 5);
+  check(r2GraceCheck.ok === false && /虫洞|清剿/.test(r2GraceCheck.reason || ''),
+    'd4) 宽限期待战同样拒绝再派（两种状态同一守卫）', r2GraceCheck.reason);
+  const r2GraceRow = r2MV.miningOverview(r2GuardGraceState).rows.find((r) => r.nodeId === 'c_polar');
+  check(!!r2GraceRow && r2GraceRow.actionKind === 'rescue'
+    && /虫洞|清剿/.test(r2GraceRow.actionHint || ''),
+    'd5) 宽限期待战 miningView actionHint 同步', r2GraceRow && r2GraceRow.actionHint);
+
+  // e) battleBusy 跳过 ⑥ 劫掠掷点（不改产出/倒计时，不消耗 raid rng、不生成会白丢的 garrisonBattles）
+  let r2BusyCalls = 0;
+  const r2BusyNoGarrison = clone(onlyPolarNormal);
+  const r2BusyResult = MT.processMiningTurn(r2BusyNoGarrison, {
+    turn: 1, colonyNodeId: null, hasOutpost: false, battleBusy: true,
+    rng: () => { r2BusyCalls += 1; return 0; },
+  });
+  check(r2BusyResult.garrisonBattles.length === 0 && r2BusyResult.rescueBattles.length === 0
+    && !r2BusyResult.events.some((e) => e.kind === 'raid_incoming')
+    && r2BusyResult.mining.sites.c_polar.graceTurns === 0,
+    'e1) battleBusy=true：rng=0 也不产生 raid_incoming / garrisonBattles / 宽限');
+  check(r2BusyResult.mining.goods.frost_crystal > 0
+    && r2BusyResult.events.some((e) => e.kind === 'produced') && r2BusyCalls === 1,
+    'e2) battleBusy 只跳过 ⑥ 劫掠掷点：产矿 / 产出事件照旧，rng 只用于产出（不消耗 raid rng）',
+    `calls=${r2BusyCalls}, goods=${r2BusyResult.mining.goods.frost_crystal}`);
+  const r2BusyGarrison = clone(onlyPolarNormal);
+  r2BusyGarrison.sites.c_polar.garrisonFleetId = 'fleet-g';
+  const r2BusyGarrisonResult = MT.processMiningTurn(r2BusyGarrison, {
+    turn: 1, colonyNodeId: null, hasOutpost: false, battleBusy: true, rng: () => 0,
+  });
+  check(r2BusyGarrisonResult.garrisonBattles.length === 0
+    && !r2BusyGarrisonResult.events.some((e) => e.kind === 'raid_incoming')
+    && r2BusyGarrisonResult.mining.goods.frost_crystal > 0,
+    'e3) battleBusy=true + 有守军 + rng=0：不生成会白丢的 garrisonBattles，产出照旧');
+  let r2ControlCalls = 0;
+  const r2ControlRaid = MT.processMiningTurn(clone(onlyPolarNormal), {
+    turn: 1, colonyNodeId: null, hasOutpost: false,
+    rng: () => { r2ControlCalls += 1; return 0; },
+  });
+  check(r2ControlRaid.events.some((e) => e.kind === 'raid_incoming') && r2ControlCalls > r2BusyCalls,
+    'e4) 对照：battleBusy 缺省 false → 同一 rng=0 会触发劫掠并额外消耗 raid rng',
+    `controlCalls=${r2ControlCalls}`);
+
+  // reducer 真的传 battleBusy=!!state.battle：已有 battle 时 rng=0 不掷劫掠、不写警报、产出照旧
+  const r2ReducerBusyBase = mk();
+  r2ReducerBusyBase.mining = {
+    ...r2ReducerBusyBase.mining,
+    sites: {
+      ...r2ReducerBusyBase.mining.sites,
+      c_polar: { ...MT.createEmptySite(), state: 'normal', source: 'claimed' },
+    },
+  };
+  const r2ExistingBattle = { ...combat.battle };
+  const r2ReducerBusyInput = { ...r2ReducerBusyBase, battle: r2ExistingBattle };
+  Math.random = r2Rng(0);
+  const r2ReducerBusyTick = D(r2ReducerBusyInput, { type: 'TICK_MINING' });
+  Math.random = r2Backup;
+  check(r2ReducerBusyTick.battle === r2ExistingBattle
+    && r2ReducerBusyTick.mining.sites.c_polar.graceTurns === 0
+    && !r2ReducerBusyTick.eventLog.some((e) => e.event === '矿区警报')
+    && r2ReducerBusyTick.mining.goods.frost_crystal > 0,
+    'e5) reducer TICK_MINING 传 battleBusy=!!state.battle：已有战斗时 rng=0 不产生劫掠/警报，产出照常');
 
   // ============ ⑬ 渲染模型 ============
   console.log('\n=== ⑬ 矿点区块渲染模型 ===');
@@ -589,6 +940,8 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     check(new RegExp("case '" + t + "'").test(reducerSrc), 'reducer 处理 ' + t);
   }
   check(!/SELL_PLANET_GOODS/.test(reducerSrc), 'reducer 无 SELL_PLANET_GOODS case / 注释残留（星产直销已移除）');
+  check(/battleBusy:\s*!!state\.battle/.test(reducerSrc),
+    'reducer TICK_MINING 把 battleBusy: !!state.battle 传给 processMiningTurn（已有战斗同批不白丢劫掠）');
   // 每个新 action 都必须**真的有人派发**（AGENTS §九：别留死 action）
   const gameStateSrc = fs.readFileSync(pathMod.join(ROOT2, 'src/hooks/useGameState.ts'), 'utf8');
   for (const t of ['CLAIM_MINING', 'RECALL_MINING', 'ABANDON_MINING', 'START_MINING_RESCUE']) {
@@ -612,14 +965,29 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check(defendClaim.mining.sites.c_polar.state === 'unclaimed', '带防守标签的舰队 → 占点被拒（状态不变）');
   check(defendClaim.ships[0].gold === defendState.ships[0].gold, '被拒时不扣 15000');
 
-  // ② 同一支舰队不能同时挂在两个矿点（占点在途 / 驻守 / 清剿在途 三种占用都算）
+  // ② 同一支舰队不能同时挂在两个矿点，也不能在途中被重复派出（占点在途 / 驻守 / 清剿在途 三种占用都算）
   const busyState = mk();
   busyState.mining = MT.startDeploy(busyState.mining, 'c_polar', 'fl-1', 3);
   check(MT.canUseFleetForMining(busyState, 'fl-1').ok === false, '已在占点在途 → 不能再派');
-  check(MT.canUseFleetForMining(busyState, 'fl-1', 'c_polar').ok === true, '**同一个矿点**允许（重新部署 / 清剿自己）');
+  const busyDeploySame = MT.canUseFleetForMining(busyState, 'fl-1', 'c_polar');
+  check(busyDeploySame.ok === false, '占点在途 → allowNodeId 是同一矿点也不允许再次派出（旧的整槽跳过已修）');
+  check(/前往.*矿点.*航路|抵达前/.test(busyDeploySame.reason || ''), '在途拒派原因写明正在前往矿点 / 抵达前不能派出', busyDeploySame.reason);
+  check(MT.canUseFleetForMining(busyState, 'fl-1', 'c_ruin').ok === false, '在途舰队去别的矿点也不允许');
   const secondClaim = D(busyState, { type: 'CLAIM_MINING', nodeId: 'c_ruin', fleetId: 'fl-1' });
   check(secondClaim.mining.sites.c_ruin.state === 'unclaimed', '同一舰队占第二个矿点 → 被拒');
   check(secondClaim.ships[0].gold === busyState.ships[0].gold, '被拒时不扣钱');
+
+  const busyRescueState = mk();
+  busyRescueState.mining = {
+    ...busyRescueState.mining,
+    sites: {
+      ...busyRescueState.mining.sites,
+      c_polar: { ...MT.createEmptySite(), state: 'halted', source: 'claimed', rescueTurnsLeft: 1, rescueFleetId: 'fl-1' },
+    },
+  };
+  const busyRescueSame = MT.canUseFleetForMining(busyRescueState, 'fl-1', 'c_polar');
+  check(busyRescueSame.ok === false, '清剿在途 → 同一矿点也不允许再次派出（不能重新部署 / 再清剿）');
+  check(/清剿|虫洞|紧急/.test(busyRescueSame.reason || ''), '清剿在途拒派原因写明虫洞 / 清剿中', busyRescueSame.reason);
 
   const garrisedState = mk();
   garrisedState.mining = {
@@ -628,6 +996,34 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   };
   check(MT.canUseFleetForMining(garrisedState, 'fl-1').ok === false, '已在别处驻守 → 不能再派');
   check(/一支舰队只能守一处/.test(MT.canUseFleetForMining(garrisedState, 'fl-1').reason || ''), '原因写明"只能守一处"');
+  check(MT.canUseFleetForMining(garrisedState, 'fl-1', 'c_ruin').ok === true,
+    '同一矿点自己的驻守舰队 → allowNodeId 例外仍放行（可去清剿自己）');
+  check(MT.canUseFleetForMining(garrisedState, 'fl-1', 'c_polar').ok === false,
+    '驻守舰队带别矿点的 allowNodeId → 仍拒绝（例外不放宽到别处）');
+
+  // 守军自己出清剿：reducer 接受，并先释放 garrison 位（之后 findMiningAssignment 显示 rescue）
+  const selfGarrisonState = mk();
+  selfGarrisonState.mining = {
+    ...selfGarrisonState.mining,
+    sites: {
+      ...selfGarrisonState.mining.sites,
+      c_polar: { ...MT.createEmptySite(), state: 'normal', source: 'claimed', graceTurns: 2, garrisonFleetId: 'fl-1' },
+    },
+  };
+  const selfRescueAction = D(selfGarrisonState, { type: 'START_MINING_RESCUE', nodeId: 'c_polar', fleetId: 'fl-1' });
+  check(selfRescueAction.mining.sites.c_polar.rescueFleetId === 'fl-1'
+    && selfRescueAction.mining.sites.c_polar.garrisonFleetId === null,
+    'START_MINING_RESCUE 派本矿驻守舰队 → 先清 garrison、改记清剿在途');
+  check(MT.findMiningAssignment(selfRescueAction, 'fl-1')?.kind === 'rescue',
+    '本矿驻守舰队出清剿时占用类型变为 rescue');
+  check((reducerSrc.match(/canUseFleetForMining\(state, action\.fleetId, action\.nodeId\)/g) || []).length === 2,
+    'CLAIM_MINING / START_MINING_RESCUE 共用 canUseFleetForMining 且都传 allowNodeId');
+  const viewSrcForFleetGate = fs.readFileSync(pathMod.join(ROOT2, 'src/lib/mining/miningView.ts'), 'utf8');
+  check(/canUseFleetForMining\(state, f\.id\)/.test(viewSrcForFleetGate),
+    'miningOverview.fleets 读同一守卫（不带 allowNodeId：全局舰队池保持严格，不放宽在途）');
+  const busyViewFleet = miningOverview(busyState).fleets.find((f) => f.id === 'fl-1');
+  check(!!busyViewFleet && busyViewFleet.ok === false && /前往|航路|在途/.test(busyViewFleet.reason || ''),
+    'miningOverview 对占点在途舰队仍下发 ok=false（视图与守卫同源）', busyViewFleet && busyViewFleet.reason);
 
   // ③ 出征中的舰队不能派
   const onExpState = mk();

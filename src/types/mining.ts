@@ -42,11 +42,13 @@ export interface MiningSite {
   garrisonFleetId: string | null;
   /** 劫掠宽限剩余回合：>0 = 警戒中（**仍在产矿**）；归零 → `halted` */
   graceTurns: number;
-  /** 进入 `halted` 后：劫掠队是否已被清剿（true = 还需**重新部署**才恢复产出） */
+  /** 旧存档 legacy 兼容：`halted` + 已清剿（true = 还需重新部署）。
+   *  新流程清剿胜利直接恢复 normal 并自动驻守，**不再写入 true**。 */
   raidersCleared: boolean;
-  /** 清剿（紧急虫洞）剩余回合：1 = 下回合开战；0 = 无在途清剿 */
+  /** 清剿（紧急虫洞）剩余回合：1 = 下回合到点；0 = 已到点待战（看 `rescueFleetId`）或不在途 */
   rescueTurnsLeft: number;
-  /** 清剿（虫洞）在途的舰队 id（null = 无）—— 与 `deployFleetId` **分开**，一个槽位只放一件事 */
+  /** 清剿（虫洞）在途 / 到点待战的舰队 id（null = 无）—— 与 `deployFleetId` **分开**，一个槽位只放一件事。
+   *  到点后 `rescueTurnsLeft` 为 0 但此字段非空 = 等待战斗位，TICK 会继续请求；结算由 `resolveRescue` 清空。 */
   rescueFleetId: string | null;
   /** 虫洞冷却：到该回合才能再次紧急跳（0 = 可立即用） */
   rescueCooldownUntil: number;

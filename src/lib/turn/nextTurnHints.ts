@@ -133,6 +133,7 @@ export function getNextTurnHints(state: GameState, ctx: NextTurnHintContext = {}
     } else if (site.state === 'halted' && !site.raidersCleared) {
       out.push({ id: `mining_halted_${def.id}`, severity: 'danger', text: `${name}已停产：派舰队清剿（虫洞 1 回合）` });
     } else if (site.state === 'halted' && site.raidersCleared) {
+      // 旧存档 legacy：新流程清剿胜利直接 normal 并自动驻守，不再进入「已清剿待重新部署」。
       out.push({ id: `mining_redeploy_${def.id}`, severity: 'warn', text: `${name}已清剿，重新部署舰队才能恢复产出` });
     } else if (site.state === 'normal' && site.graceTurns === 0) {
       const cap = getStockCap(def, outpost);

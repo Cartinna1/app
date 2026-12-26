@@ -14,6 +14,8 @@ interface StarArtProps {
   tier?: StarTier;
   /** 未解锁 / 未收录等低强调状态（不隐藏占位块） */
   muted?: boolean;
+  /** 可选：按宿主页面覆盖占位方块尺寸（如殖民建筑卡沿用旧建筑 250/80、旧科技卡 200） */
+  sizeClass?: string;
 }
 
 /**
@@ -29,7 +31,7 @@ const SIZE_CLASS: Record<StarArtKind, string> = {
   warehouse: 'w-14 h-14 md:w-16 md:h-16',
   codex: 'w-12 h-12',
   hero: 'aspect-video w-full',
-  tech: 'w-16 h-16',
+  tech: 'w-[200px] h-[200px]',
 };
 
 const TIER_CLASS: Record<StarTier, { border: string; bg: string; id: string; ring: string }> = {
@@ -70,12 +72,12 @@ const NAME_CLASS: Record<StarArtKind, string> = {
   warehouse: 'text-[10px] md:text-[11px]',
   codex: 'text-[9px]',
   hero: 'text-sm md:text-base',
-  tech: 'text-[10px]',
+  tech: 'text-base md:text-lg',
 };
 
 const STRIPE_BG = 'repeating-linear-gradient(135deg, rgba(148,163,184,0.09) 0px, rgba(148,163,184,0.09) 1px, transparent 1px, transparent 7px)';
 
-function StarArtBase({ kind, id, code, tier = 1, muted = false }: StarArtProps) {
+function StarArtBase({ kind, id, code, tier = 1, muted = false, sizeClass }: StarArtProps) {
   const tone = TIER_CLASS[tier];
   const role = ROLE_LABEL[kind];
   const recipeName = STAR_RECIPE_BY_ID[id as StarRecipeId]?.name;
@@ -95,7 +97,7 @@ function StarArtBase({ kind, id, code, tier = 1, muted = false }: StarArtProps) 
   return (
     <span
       aria-hidden="true"
-      className={`relative flex shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border ${dashed} ${SIZE_CLASS[kind]} ${tone.border} ${tone.bg} ${muted ? 'opacity-60 saturate-50' : ''}`}
+      className={`relative flex shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border ${dashed} ${sizeClass ?? SIZE_CLASS[kind]} ${tone.border} ${tone.bg} ${muted ? 'opacity-60 saturate-50' : ''}`}
       style={{ backgroundImage: STRIPE_BG }}
     >
       {kind === 'hero' && (

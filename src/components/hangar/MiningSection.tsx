@@ -159,7 +159,7 @@ function MiningSectionBase({ view, onClaim, onRedeploy, onRescue, onRecall, onAb
       {/* 一句提醒：矿点不是一次性收益（避免玩家以为挖一次就完了）+ 卖出入口指路 */}
       <p className="mt-2 flex items-start gap-1 text-[11px] leading-relaxed text-slate-600">
         <AlertTriangle size={11} className="mt-0.5 shrink-0" />
-        矿点占有后**每回合**产出，舰队可以召回；被劫掠会先宽限 2 回合、然后停产 —— 打退劫掠队并重新部署才恢复。
+        矿点占有后**每回合**产出，舰队可以召回；被劫掠会先宽限 2 回合、然后停产 —— 派舰队紧急虫洞清剿，胜利后清剿舰队自动驻守并恢复产出。
         带「防守」标签的舰队不能派去开采，同一支舰队也只能守一处矿点。
         星产出售在「贸易」页签（需停靠势力星系）。
       </p>

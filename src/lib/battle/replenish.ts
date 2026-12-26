@@ -508,13 +508,32 @@ export function restoreLostShips(
 }
 
 /** 机库里每支舰队那一行灰字（有才显示，空串 = 不渲染）：
- *  `战损 3 艘待补充 · 补给在途 2 回合`（`hold` 的补给写明"待命"）。 */
+ *  `战损 3 艘待补充 · 补给建造中 1 艘（最快还需 2 回合） · 补充排队中 1 艘 ·
+ *   造好后还需跃迁 3 回合运往矿点 · 补给在途 2 回合 · 补给待命（等舰队停下）`。
+ *  ⚠ 补单队列必须计入：`REPLENISH_FLEET` 一入队就把卡从 `lostShips` 移走，若不看
+ *    `buildQueue.replenishFor === fleetId`，从点下补充到造好前整行会空着（玩家以为没发生）。
+ *  ⚠ `turnsLeft` 只对 `active` 项有意义：排队项只说「补充排队中」，不假装已开工。 */
 export function fleetReplenishNote(state: GameState, fleetId: string): string {
   const fleet = state.fleets.find((f) => f.id === fleetId);
   if (!fleet) return '';
   const parts: string[] = [];
   const lost = (fleet.lostShips || []).length;
   if (lost > 0) parts.push(`战损 ${lost} 艘待补充`);
+  const queuedForFleet = state.buildQueue.filter((item) => item.replenishFor === fleetId);
+  const building = queuedForFleet.filter((item) => item.active);
+  const waiting = queuedForFleet.filter((item) => !item.active);
+  if (building.length > 0) {
+    const fastest = Math.min(...building.map((item) => Math.max(1, item.turnsLeft)));
+    parts.push(`补给建造中 ${building.length} 艘（最快还需 ${fastest} 回合）`);
+  }
+  if (waiting.length > 0) parts.push(`补充排队中 ${waiting.length} 艘`);
+  if (queuedForFleet.length > 0) {
+    // 造好后的去向与 deliverCompletedBuild 同源：驻守矿点 → travel（真实跃迁回合），其余在此不预告。
+    const assignment = findMiningAssignment(state, fleetId);
+    if (assignment && assignment.kind === 'garrison') {
+      parts.push(`造好后还需跃迁 ${miningTravelTurns(state, assignment.nodeId)} 回合运往矿点`);
+    }
+  }
   const mine = state.reinforcements.filter((r) => r.fleetId === fleetId);
   const travelling = mine.filter((r) => r.waiting === 'travel');
   const holding = mine.filter((r) => r.waiting === 'hold');

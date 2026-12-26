@@ -5929,14 +5929,19 @@ const WORKBOOK = {
   '建筑卡：星产成本后显示 cost.starItems 的现有/需要（固定整件不折扣）；missingStar 时按钮禁用+「星工实物不足」+title 原因；limited 仍优先');
 
   const s5b1BuildingArtUses = (s5b1Panel.match(/<StarBuildingArt id=\{def\.id\} name=\{def\.name\} \/>/g) || []).length;
-  check(s5b1BuildingArtUses === 3
-    && s5b1Panel.includes('<StarArt kind="building" id={id} />')
+  check(s5b1BuildingArtUses === 2
+    && s5b1Panel.includes('<StarBuildingArt id={def.id} name={def.name} large />')
+    && s5b1Panel.includes("<StarArt kind=\"building\" id={id} sizeClass={sizeClass} />")
+    && s5b1Panel.includes("'w-[80px] h-[80px] md:w-[250px] md:h-[250px]'")
+    && s5b1Panel.includes("'w-[60px] h-[60px] md:w-[80px] md:h-[80px]'")
     && s5b1Panel.includes('role="img" aria-label={`${name}（星工建筑占位）`} className="flex-shrink-0"')
-    && s5b1Art.includes("tech: 'w-16 h-16'")
+    && s5b1Art.includes("tech: 'w-[200px] h-[200px]'")
     && s5b1Art.includes("tech: '科技图标位'")
-    && s5b1Art.includes("tech: 'text-[10px]'")
+    && s5b1Art.includes("tech: 'text-base md:text-lg'")
+    && s5b1Art.includes('sizeClass?: string')
+    && s5b1Art.includes('sizeClass ?? SIZE_CLASS[kind]')
     && s5b1Art.includes("kind === 'tech'"),
-  '星工建筑三处图位（可建造 / 已建成单座 / 已建成分组）都用 StarArt building 占位（96/112）+ role=img/aria-label 保留名称，无破图空洞；StarArt 扩 tech 64px 占位');
+  '星工建筑在殖民页三处图位与旧建筑同槽位：可建造大卡 80/250（large）、已建成/分组小卡 60/80；角色占位保留 aria；新科技卡 200×200 与旧科技一致；星工页生产线 96/112 不变');
 
   const s5b1Eff = (id) => {
     const def = BD.getBuildingDef(id);
@@ -6194,6 +6199,28 @@ const WORKBOOK = {
     && s5aArtSrc.includes('STAR_RECIPE_BY_ID') && s5aArtSrc.includes('STAR_BUILDING_BY_ID'),
   '星工页面（生产线/仓库/图谱/出口）与殖民面板的星工卡片已删除编号展示；美术占位改显示中文名称而非 id',
   s5cCodeUIHits.join(', '));
+
+  // --------------------------------------------------------------------------
+  console.log('\n[38] 手机端反馈：顶部资源栏换行 / 领袖升级按钮下移 / 图片位与旧卡一致');
+
+  check(s5aScreenSrc.includes('min-h-screen overflow-x-clip ')
+    && s5aScreenSrc.includes('max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-1 md:gap-x-4')
+    && s5aScreenSrc.includes('flex shrink-0 items-center gap-2 md:gap-6')
+    && s5aScreenSrc.includes('whitespace-nowrap text-sm md:text-xl')
+    && s5aScreenSrc.includes('flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 md:gap-x-6')
+    && s5aScreenSrc.includes('flex flex-wrap items-center gap-x-2 gap-y-1 md:gap-x-3'),
+  '手机端顶部资源栏：标题不竖排、外层与资源组可换行、根容器绝不允许横向拖页（星产数字不再挤出屏外）');
+
+  check(s5b1Panel.includes('mb-1 flex flex-col gap-2 md:flex-row md:items-start md:justify-between')
+    && s5b1Panel.includes('w-full whitespace-normal rounded bg-yellow-700 px-3 py-1.5 text-left text-sm font-bold leading-snug hover:bg-yellow-600 disabled:bg-slate-700 md:ml-2 md:w-auto md:flex-shrink-0 md:text-center')
+    && !s5b1Panel.includes('className="flex justify-between items-start mb-1"'),
+  '手机端领袖升级：标题文字与升级按钮上下排列（宽屏才并排），长升级文案可换行，不再把领袖名字/技能挤成竖排');
+
+  check(s5b1Panel.includes("? 'w-[80px] h-[80px] md:w-[250px] md:h-[250px]'")
+    && s5b1Panel.includes("'w-[60px] h-[60px] md:w-[80px] md:h-[80px]'")
+    && s5b1Panel.includes('name={def.name} large />')
+    && s5b1Art.includes("tech: 'w-[200px] h-[200px]'"),
+    '手机端图片位：殖民页星工可建造建筑占位 80（桌面 250）、小卡 60/80、科研卡 200×200，与同页旧建筑/旧科技槽位一致；星工页 96/112 不变');
 
   // ==========================================================================
   console.log('\n=== 星工制造 · 阶段 1 + 阶段 2 + 阶段 3 + 阶段 4A + 阶段 4B + 阶段 5A + 阶段 5B1 + 阶段 5B2 验收结果 ===');

@@ -13,6 +13,7 @@
      ⑧ 手动 ADD_SHIP_TO_FLEET 同型 → lostShips 减 1
      ⑨ 存档 v11 往返 + v10 旧档兜底（lostShips / reinforcements 为空数组）
      ⑩ 源码级：useTurn 里真的 dispatch TICK_REINFORCEMENTS；两个新 action 都有人派发
+     ⑪ 补给提示：补单队列（建造中/排队/矿点运输）计入 fleetReplenishNote（不再 lostShips 清空就无提示）
    ============================================================================ */
 const fails = [];
 const fs = require('fs');
@@ -423,6 +424,83 @@ const ROOT = path.resolve(__dirname, '..');
     };
     check(/战损 3 艘待补充/.test(R.fleetReplenishNote(noteState, gid)) && /补给在途 2 回合/.test(R.fleetReplenishNote(noteState, gid)),
       '⑥-16 灰字：战损 3 艘待补充 · 补给在途 2 回合', R.fleetReplenishNote(noteState, gid));
+  }
+
+  // ==========================================================================
+  // [6b] 补给提示：REPLENISH 后还在 queue → fleetReplenishNote 必须给出等待提示
+  // ==========================================================================
+  console.log('\n[6b] 补给提示：补单队列（建造中 / 排队）计入 fleetReplenishNote');
+  {
+    // 真实 reducer 链路：点「补充」→ 三艘进 queue（前两艘开工、第三艘排队），lostShips 立即清空
+    const base = buildFleets(docked(3), [{ name: '甲队', ships: ['h1'], lostShips: ['c4', 'h1', 'c2'] }]);
+    const fid = fleetIdOf(base, '甲队');
+    const afterReplenish = D(base, { type: 'REPLENISH_FLEET', fleetId: fid });
+    const ownQueue = afterReplenish.buildQueue.filter((it) => it.replenishFor === fid);
+    const building = ownQueue.filter((it) => it.active);
+    const waiting = ownQueue.filter((it) => !it.active);
+    check(ownQueue.length === 3 && building.length === 2 && waiting.length === 1,
+      '⑥b-1 REPLENISH 后 3 艘都在 queue：2 艘建造中 + 1 艘排队',
+      J(afterReplenish.buildQueue.map((it) => ({ cardId: it.cardId, active: it.active, replenishFor: it.replenishFor }))));
+    check(eq(afterReplenish.fleets.find((f) => f.id === fid).lostShips, []),
+      '⑥b-2 lostShips 已清空（已入队的补单不在战损行里）');
+    const fastest = Math.min(...building.map((it) => it.turnsLeft));
+    check(fastest === SY.buildTurns('h1') && fastest === 1 && SY.buildTurns('c4') > fastest,
+      '⑥b-3 最短工期取建造中项的最小 turnsLeft（h1=1；首项 c4=2 不是最快）',
+      J(building.map((it) => [it.cardId, it.turnsLeft])));
+    const noteAfterReplenish = R.fleetReplenishNote(afterReplenish, fid);
+    check(noteAfterReplenish.length > 0 && /补给建造中 2 艘/.test(noteAfterReplenish)
+      && /最快还需 1 回合/.test(noteAfterReplenish) && /补充排队中 1 艘/.test(noteAfterReplenish),
+      '⑥b-4 REPLENISH 后还在 queue：fleetReplenishNote 非空，含建造中 / 排队 / 剩余回合提示', noteAfterReplenish);
+    check(!/战损 \d+ 艘待补充/.test(noteAfterReplenish) && !/运往矿点/.test(noteAfterReplenish),
+      '⑥b-5 空闲舰队只提示建造 / 排队，不误报战损或矿点运输', noteAfterReplenish);
+
+    // 只统计本队补单：普通订单与别队补单不显示；最快工期只取本队 active 项
+    const ordinaryOnly = {
+      ...afterReplenish,
+      fleets: afterReplenish.fleets.map((f) => ({ ...f, lostShips: [] })),
+      buildQueue: [
+        { cardId: 'c1', active: true, turnsLeft: 1, cost: SY.buildCost('c1') },
+        { cardId: 'c2', active: true, turnsLeft: 1, cost: SY.buildCost('c2'), replenishFor: 'other-fleet' },
+      ],
+      reinforcements: [],
+    };
+    check(R.fleetReplenishNote(ordinaryOnly, fid) === '',
+      '⑥b-6 仅普通订单 / 别队补单 → 本队提示为空（不串队）', R.fleetReplenishNote(ordinaryOnly, fid));
+    const mixed = {
+      ...ordinaryOnly,
+      buildQueue: [
+        { cardId: 'c4', active: true, turnsLeft: 3, cost: SY.buildCost('c4'), replenishFor: fid },
+        { cardId: 'c1', active: true, turnsLeft: 1, cost: SY.buildCost('c1') },
+        { cardId: 'h1', active: true, turnsLeft: 2, cost: SY.buildCost('h1'), replenishFor: fid },
+        { cardId: 'c2', active: false, turnsLeft: 1, cost: SY.buildCost('c2'), replenishFor: fid },
+        { cardId: 'c3', active: false, turnsLeft: 1, cost: SY.buildCost('c3'), replenishFor: 'other-fleet' },
+      ],
+    };
+    const mixedNote = R.fleetReplenishNote(mixed, fid);
+    check(/补给建造中 2 艘（最快还需 2 回合）/.test(mixedNote) && /补充排队中 1 艘/.test(mixedNote),
+      '⑥b-7 本队两类补单计数正确（建造中 2 / 排队 1），最短工期排除普通订单的 1 回合', mixedNote);
+
+    // 目标驻守矿点：提示造好后还要真实跃迁回合才能运到；完工后切回「补给在途 N 回合」提示
+    let gBase = buildFleets(docked(3), [{ name: '甲队', ships: ['h1'] }]);
+    const gid = fleetIdOf(gBase, '甲队');
+    gBase = {
+      ...gBase,
+      mining: { ...gBase.mining, sites: { ...gBase.mining.sites, c_polar: siteWith('c_polar', { garrisonFleetId: gid }) } },
+    };
+    const travelTurns = Math.max(1, G.getGalaxyTurns('c_terran', 'c_polar', ACCESS.getBlockedNodeIds(gBase.factionReputation)));
+    const garrisonQueueItem = { cardId: 'h1', active: true, turnsLeft: 2, cost: SY.buildCost('h1'), replenishFor: gid };
+    const garrisonBuilding = { ...gBase, buildQueue: [garrisonQueueItem] };
+    const garrisonBuildNote = R.fleetReplenishNote(garrisonBuilding, gid);
+    check(/补给建造中 1 艘（最快还需 2 回合）/.test(garrisonBuildNote)
+      && new RegExp(`造好后还需跃迁 ${travelTurns} 回合运往矿点`).test(garrisonBuildNote),
+      '⑥b-8 目标驻守矿点：提示造好后需真实跃迁回合运往矿点', garrisonBuildNote);
+    const deliveredGarrison = R.deliverCompletedBuild({ ...garrisonBuilding, buildQueue: [] }, garrisonQueueItem);
+    const deliveredNote = R.fleetReplenishNote(deliveredGarrison.state, gid);
+    check(deliveredGarrison.state.reinforcements.length === 1
+      && deliveredGarrison.state.reinforcements[0].waiting === 'travel'
+      && deliveredGarrison.state.reinforcements[0].turnsRemaining === travelTurns
+      && new RegExp(`补给在途 ${travelTurns} 回合`).test(deliveredNote),
+      '⑥b-9 完工后 travel note 仍工作（补给在途 N 回合，N = 真实跃迁回合）', deliveredNote);
   }
 
   // ==========================================================================
