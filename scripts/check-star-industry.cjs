@@ -6204,12 +6204,14 @@ const WORKBOOK = {
   console.log('\n[38] 手机端反馈：顶部资源栏换行 / 领袖升级按钮下移 / 图片位与旧卡一致');
 
   check(s5aScreenSrc.includes('min-h-screen overflow-x-clip ')
-    && s5aScreenSrc.includes('max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-1 md:gap-x-4')
-    && s5aScreenSrc.includes('flex shrink-0 items-center gap-2 md:gap-6')
-    && s5aScreenSrc.includes('whitespace-nowrap text-sm md:text-xl')
-    && s5aScreenSrc.includes('flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 md:gap-x-6')
-    && s5aScreenSrc.includes('flex flex-wrap items-center gap-x-2 gap-y-1 md:gap-x-3'),
-  '手机端顶部资源栏：标题不竖排、外层与资源组可换行、根容器绝不允许横向拖页（星产数字不再挤出屏外）');
+    && s5aScreenSrc.includes('max-w-7xl mx-auto flex flex-col gap-1.5 md:flex-row md:items-center md:justify-between md:gap-x-4')
+    && s5aScreenSrc.includes('flex w-full shrink-0 items-center justify-between gap-2 md:w-auto md:justify-start md:gap-6')
+    && s5aScreenSrc.includes('shrink-0 whitespace-nowrap text-sm md:text-xl')
+    && s5aScreenSrc.includes('flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1 md:w-auto md:justify-end md:gap-x-6')
+    && s5aScreenSrc.includes('flex shrink-0 items-center gap-1 whitespace-nowrap bg-slate-800/60')
+    && s5aScreenSrc.includes('flex shrink-0 items-center gap-1 whitespace-nowrap')
+    && s5aScreenSrc.includes('flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-0.5 hover:bg-cyan-900/30'),
+  '手机端顶部资源栏：标题+回合独占一行（不竖排），资源整组换行且每个数字标签 shrink-0/whitespace-nowrap 不逐字折行；根容器 overflow-x-clip 防横向拖页');
 
   check(s5b1Panel.includes('mb-1 flex flex-col gap-2 md:flex-row md:items-start md:justify-between')
     && s5b1Panel.includes('w-full whitespace-normal rounded bg-yellow-700 px-3 py-1.5 text-left text-sm font-bold leading-snug hover:bg-yellow-600 disabled:bg-slate-700 md:ml-2 md:w-auto md:flex-shrink-0 md:text-center')

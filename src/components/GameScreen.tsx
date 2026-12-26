@@ -472,13 +472,13 @@ export default function GameScreen({
     <div className="min-h-screen overflow-x-clip bg-gradient-to-b from-slate-950 via-indigo-950 to-slate-950 text-slate-100 pb-[68px] md:pb-0">
       {/* ==================== 顶部状态栏 ==================== */}
       <header className="bg-slate-900/80 border-b border-slate-700/50 px-3 py-2 md:px-4 md:py-3">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-1 md:gap-x-4">
+        <div className="max-w-7xl mx-auto flex flex-col gap-1.5 md:flex-row md:items-center md:justify-between md:gap-x-4">
           {/* 左侧：标题+回合 */}
-          <div className="flex shrink-0 items-center gap-2 md:gap-6">
-            <h1 className="whitespace-nowrap text-sm md:text-xl font-bold bg-gradient-to-r from-cyan-400 to-blue-400 bg-clip-text text-transparent">
+          <div className="flex w-full shrink-0 items-center justify-between gap-2 md:w-auto md:justify-start md:gap-6">
+            <h1 className="shrink-0 whitespace-nowrap text-sm md:text-xl font-bold bg-gradient-to-r from-cyan-400 to-blue-400 bg-clip-text text-transparent">
               航空生涯之旅
             </h1>
-            <div className="flex items-center gap-1 md:gap-2 text-xs md:text-sm text-slate-400">
+            <div className="flex shrink-0 items-center gap-1 whitespace-nowrap md:gap-2 text-xs md:text-sm text-slate-400">
               <Clock size={14} className="text-cyan-400" />
               <span>第{gameState.turn}回合</span>
             </div>
@@ -487,7 +487,7 @@ export default function GameScreen({
 
           {/* 右侧：船只+金币+资产 */}
           {currentShip && (
-            <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 md:gap-x-6">
+            <div className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1 md:w-auto md:justify-end md:gap-x-6">
               {/* 船只信息 - 桌面端完整显示 */}
               <div className="hidden md:flex items-center gap-2 bg-slate-800/60 px-3 py-1.5 rounded-lg border border-slate-700">
                 <Rocket size={14} className="text-cyan-400" />
@@ -516,7 +516,7 @@ export default function GameScreen({
                 )}
               </div>
               {/* 船只信息 - 移动端精简 */}
-              <div className="flex md:hidden items-center gap-1 bg-slate-800/60 px-2 py-1 rounded border border-slate-700">
+              <div className="flex shrink-0 items-center gap-1 whitespace-nowrap bg-slate-800/60 px-2 py-1 rounded border border-slate-700 md:hidden">
                 <Rocket size={12} className="text-cyan-400" />
                 <span className="text-cyan-400 text-xs font-bold">{currentShip.name}</span>
                 {currentShip.bankrupt && (
@@ -530,21 +530,21 @@ export default function GameScreen({
                 )}
               </div>
               {/* 金币 */}
-              <div className="flex items-center gap-1">
+              <div className="flex shrink-0 items-center gap-1 whitespace-nowrap">
                 <Coins size={14} className="text-yellow-400" />
                 <span className="text-yellow-400 font-bold text-sm md:text-base">{currentShip.gold.toLocaleString()}</span>
               </div>
               {/* 食物/合金/星尘 - 全部端显示 */}
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 md:gap-x-3">
-                <div className="flex items-center gap-1">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 md:gap-x-3">
+                <div className="flex shrink-0 items-center gap-1 whitespace-nowrap">
                   <span className="text-[10px] text-amber-400">食物</span>
                   <span className="text-amber-300 font-bold text-sm">{currentShip.food}</span>
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex shrink-0 items-center gap-1 whitespace-nowrap">
                   <span className="text-[10px] text-slate-400">合金</span>
                   <span className="text-slate-300 font-bold text-sm">{currentShip.alloy}</span>
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex shrink-0 items-center gap-1 whitespace-nowrap">
                   <span className="text-[10px] text-purple-400">星尘</span>
                   <span className="text-purple-300 font-bold text-sm">{currentShip.stardust}</span>
                 </div>
@@ -558,7 +558,7 @@ export default function GameScreen({
                       setMiningFocusTick((n) => n + 1);
                     }}
                     title="星产明细见 机库 → 总览 → 矿点"
-                    className="flex items-center gap-1 rounded px-0.5 hover:bg-cyan-900/30"
+                    className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-0.5 hover:bg-cyan-900/30"
                   >
                     <Package size={11} className="text-cyan-400" />
                     <span className="text-[10px] text-cyan-400">星产</span>
