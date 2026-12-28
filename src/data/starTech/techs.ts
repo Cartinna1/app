@@ -1,10 +1,12 @@
 import type { StarTechDef, StarTechId } from '@/types/starTech';
 
-/** 星工科技 T47–T65（阶段 1 数据；唯一数值来源：工作簿「新增科技」第 6–24 行）。
+/** 星工科技 T47–T65（唯一数值来源：工作簿「新增科技」第 6–24 行）。
  *  · rp = D 列，turns = E 列，prerequisites = F 列，costStarItems = G 列，
  *    unlocksBuilding = H 列，unlocksRecipeIds = I 列（规则展开成 id 数组），description = J 列；
- *  · T49 只解锁 SP09–SP16，不赠建筑；中心建设 T50–T57 各解锁本院一阶制品与八院之一。
- *  · 阶段 4A 起已适配追加进现有 `ALL_TECHS`（映射见 `data/colony/techs.ts`，65 项 = 旧 46 + 星工 19）。 */
+ *  · 按阶递进：T47 解锁一阶特材与大炉；T50–T57 只前置 T47，各解锁本院一阶制品与八院之一；
+ *    T48 解锁二阶特材；T49「二阶制品集成总则」只解锁 SP09–SP16、不赠建筑，不再挡一阶制品；
+ *    尖端攻关 T58–T65 仍前置 T49＋对应建设科技，消耗本院二阶制品，解锁三阶工程。
+ *  · 已适配追加进现有 `ALL_TECHS`（映射见 `data/colony/techs.ts`，65 项 = 旧 46 + 星工 19）。 */
 export const STAR_TECHS: StarTechDef[] = [
   {
     id: 'T47',
@@ -32,7 +34,7 @@ export const STAR_TECHS: StarTechDef[] = [
   },
   {
     id: 'T49',
-    name: '深空制品集成总则',
+    name: '二阶制品集成总则',
     phase: '集成总则',
     rp: 7000,
     turns: 5,
@@ -47,7 +49,7 @@ export const STAR_TECHS: StarTechDef[] = [
     phase: '中心建设',
     rp: 4200,
     turns: 4,
-    prerequisites: ['T49'],
+    prerequisites: ['T47'],
     costStarItems: { M02: 1, M10: 1 },
     unlocksBuilding: 'B47',
     unlocksRecipeIds: ['SP01'],
@@ -59,7 +61,7 @@ export const STAR_TECHS: StarTechDef[] = [
     phase: '中心建设',
     rp: 4200,
     turns: 4,
-    prerequisites: ['T49'],
+    prerequisites: ['T47'],
     costStarItems: { M03: 1, M12: 1 },
     unlocksBuilding: 'B48',
     unlocksRecipeIds: ['SP02'],
@@ -71,7 +73,7 @@ export const STAR_TECHS: StarTechDef[] = [
     phase: '中心建设',
     rp: 4500,
     turns: 4,
-    prerequisites: ['T49'],
+    prerequisites: ['T47'],
     costStarItems: { M01: 1, M06: 1 },
     unlocksBuilding: 'B49',
     unlocksRecipeIds: ['SP03'],
@@ -83,7 +85,7 @@ export const STAR_TECHS: StarTechDef[] = [
     phase: '中心建设',
     rp: 4500,
     turns: 4,
-    prerequisites: ['T49'],
+    prerequisites: ['T47'],
     costStarItems: { M10: 1, M14: 1 },
     unlocksBuilding: 'B50',
     unlocksRecipeIds: ['SP04'],
@@ -95,7 +97,7 @@ export const STAR_TECHS: StarTechDef[] = [
     phase: '中心建设',
     rp: 4800,
     turns: 4,
-    prerequisites: ['T49'],
+    prerequisites: ['T47'],
     costStarItems: { M04: 1, M13: 1 },
     unlocksBuilding: 'B51',
     unlocksRecipeIds: ['SP05'],
@@ -107,7 +109,7 @@ export const STAR_TECHS: StarTechDef[] = [
     phase: '中心建设',
     rp: 4800,
     turns: 4,
-    prerequisites: ['T49'],
+    prerequisites: ['T47'],
     costStarItems: { M09: 1, M12: 1 },
     unlocksBuilding: 'B52',
     unlocksRecipeIds: ['SP06'],
@@ -119,7 +121,7 @@ export const STAR_TECHS: StarTechDef[] = [
     phase: '中心建设',
     rp: 5000,
     turns: 5,
-    prerequisites: ['T49'],
+    prerequisites: ['T47'],
     costStarItems: { M08: 1, M13: 1 },
     unlocksBuilding: 'B53',
     unlocksRecipeIds: ['SP07'],
@@ -131,7 +133,7 @@ export const STAR_TECHS: StarTechDef[] = [
     phase: '中心建设',
     rp: 5500,
     turns: 5,
-    prerequisites: ['T49'],
+    prerequisites: ['T47'],
     costStarItems: { M07: 1, M15: 1 },
     unlocksBuilding: 'B54',
     unlocksRecipeIds: ['SP08'],

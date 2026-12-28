@@ -47,7 +47,8 @@ export const STAR_BUILDINGS: BuildingDef[] = [
     costGold: 220000,
     costAlloy: 650,
     costGoods: { lumen_algae: 8 },
-    costStarItems: { M08: 4, M18: 2 },
+    // 一阶研究院只用一阶特材（M01–M15）。原 M18×2 拆为其一阶前驱 M07×2＋M13×2。
+    costStarItems: { M08: 4, M07: 2, M13: 2 },
     buildTurns: 7,
     maxCount: 1,
     minPop: 6,
@@ -63,7 +64,8 @@ export const STAR_BUILDINGS: BuildingDef[] = [
     costGold: 220000,
     costAlloy: 650,
     costGoods: { frost_crystal: 8 },
-    costStarItems: { M12: 4, M19: 2 },
+    // 原 M19×2 拆为其一阶前驱 M05×2＋M12×2（并入原有 M12）。
+    costStarItems: { M05: 2, M12: 6 },
     buildTurns: 8,
     maxCount: 1,
     minPop: 6,
@@ -79,7 +81,8 @@ export const STAR_BUILDINGS: BuildingDef[] = [
     costGold: 280000,
     costAlloy: 850,
     costGoods: { magnet_stone: 10 },
-    costStarItems: { M03: 4, M17: 2 },
+    // 原 M17×2 拆为其一阶前驱 M03×2＋M09×2（并入原有 M03）。
+    costStarItems: { M03: 6, M09: 2 },
     buildTurns: 8,
     maxCount: 1,
     minPop: 7,
@@ -111,7 +114,8 @@ export const STAR_BUILDINGS: BuildingDef[] = [
     costGold: 300000,
     costAlloy: 900,
     costGoods: { vita_essence: 12 },
-    costStarItems: { M04: 4, M22: 4 },
+    // 原 M22×4 拆为其一阶前驱 M02×4＋M11×4。
+    costStarItems: { M04: 4, M02: 4, M11: 4 },
     buildTurns: 8,
     maxCount: 1,
     minPop: 7,
@@ -127,7 +131,8 @@ export const STAR_BUILDINGS: BuildingDef[] = [
     costGold: 280000,
     costAlloy: 850,
     costGoods: { salt_core: 8 },
-    costStarItems: { M09: 4, M12: 4, M19: 2 },
+    // 原 M09×4＋M12×4＋M19×2；M19 拆为 M05×2＋M12×2（并入原有 M12）。
+    costStarItems: { M09: 4, M05: 2, M12: 6 },
     buildTurns: 8,
     maxCount: 1,
     minPop: 7,
@@ -143,7 +148,8 @@ export const STAR_BUILDINGS: BuildingDef[] = [
     costGold: 340000,
     costAlloy: 1000,
     costGoods: { tide_marrow: 8 },
-    costStarItems: { M08: 4, M18: 3, M20: 3 },
+    // 原 M18×3 拆为 M07×3＋M13×3；原 M20×3 拆为 M10×3＋M14×3。
+    costStarItems: { M08: 4, M07: 3, M13: 3, M10: 3, M14: 3 },
     buildTurns: 9,
     maxCount: 1,
     minPop: 8,
@@ -159,7 +165,8 @@ export const STAR_BUILDINGS: BuildingDef[] = [
     costGold: 420000,
     costAlloy: 1200,
     costGoods: { ruin_core: 2 },
-    costStarItems: { M18: 4, M21: 2, M24: 2 },
+    // 原 M18×4→M07×4＋M13×4；M21×2→M04×2＋M15×2；M24×2→M08×2＋M15×2。
+    costStarItems: { M07: 4, M13: 4, M04: 2, M08: 2, M15: 4 },
     buildTurns: 12,
     maxCount: 1,
     minPop: 10,

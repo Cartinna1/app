@@ -1511,7 +1511,7 @@ const WORKBOOK = {
     },
     {
       "id": "T49",
-      "name": "深空制品集成总则",
+      "name": "二阶制品集成总则",
       "phase": "集成总则",
       "rp": 7000,
       "turns": 5,
@@ -1542,7 +1542,7 @@ const WORKBOOK = {
       "rp": 4200,
       "turns": 4,
       "prerequisites": [
-        "T49"
+        "T47"
       ],
       "costStarItems": {
         "M02": 1,
@@ -1561,7 +1561,7 @@ const WORKBOOK = {
       "rp": 4200,
       "turns": 4,
       "prerequisites": [
-        "T49"
+        "T47"
       ],
       "costStarItems": {
         "M03": 1,
@@ -1580,7 +1580,7 @@ const WORKBOOK = {
       "rp": 4500,
       "turns": 4,
       "prerequisites": [
-        "T49"
+        "T47"
       ],
       "costStarItems": {
         "M01": 1,
@@ -1599,7 +1599,7 @@ const WORKBOOK = {
       "rp": 4500,
       "turns": 4,
       "prerequisites": [
-        "T49"
+        "T47"
       ],
       "costStarItems": {
         "M10": 1,
@@ -1618,7 +1618,7 @@ const WORKBOOK = {
       "rp": 4800,
       "turns": 4,
       "prerequisites": [
-        "T49"
+        "T47"
       ],
       "costStarItems": {
         "M04": 1,
@@ -1637,7 +1637,7 @@ const WORKBOOK = {
       "rp": 4800,
       "turns": 4,
       "prerequisites": [
-        "T49"
+        "T47"
       ],
       "costStarItems": {
         "M09": 1,
@@ -1656,7 +1656,7 @@ const WORKBOOK = {
       "rp": 5000,
       "turns": 5,
       "prerequisites": [
-        "T49"
+        "T47"
       ],
       "costStarItems": {
         "M08": 1,
@@ -1675,7 +1675,7 @@ const WORKBOOK = {
       "rp": 5500,
       "turns": 5,
       "prerequisites": [
-        "T49"
+        "T47"
       ],
       "costStarItems": {
         "M07": 1,
@@ -1891,7 +1891,8 @@ const WORKBOOK = {
       },
       "costStarItems": {
         "M08": 4,
-        "M18": 2
+        "M07": 2,
+        "M13": 2
       }
     },
     {
@@ -1911,8 +1912,8 @@ const WORKBOOK = {
         "frost_crystal": 8
       },
       "costStarItems": {
-        "M12": 4,
-        "M19": 2
+        "M05": 2,
+        "M12": 6
       }
     },
     {
@@ -1932,8 +1933,8 @@ const WORKBOOK = {
         "magnet_stone": 10
       },
       "costStarItems": {
-        "M03": 4,
-        "M17": 2
+        "M03": 6,
+        "M09": 2
       }
     },
     {
@@ -1975,7 +1976,8 @@ const WORKBOOK = {
       },
       "costStarItems": {
         "M04": 4,
-        "M22": 4
+        "M02": 4,
+        "M11": 4
       }
     },
     {
@@ -1996,8 +1998,8 @@ const WORKBOOK = {
       },
       "costStarItems": {
         "M09": 4,
-        "M12": 4,
-        "M19": 2
+        "M05": 2,
+        "M12": 6
       }
     },
     {
@@ -2018,8 +2020,10 @@ const WORKBOOK = {
       },
       "costStarItems": {
         "M08": 4,
-        "M18": 3,
-        "M20": 3
+        "M07": 3,
+        "M13": 3,
+        "M10": 3,
+        "M14": 3
       }
     },
     {
@@ -2039,9 +2043,11 @@ const WORKBOOK = {
         "ruin_core": 2
       },
       "costStarItems": {
-        "M18": 4,
-        "M21": 2,
-        "M24": 2
+        "M07": 4,
+        "M13": 4,
+        "M04": 2,
+        "M08": 2,
+        "M15": 4
       }
     }
   ],
@@ -2566,6 +2572,18 @@ const WORKBOOK = {
     if (!ST.STAR_TECH_BY_ID[b.requiresTech] || ST.STAR_TECH_BY_ID[b.requiresTech].unlocksBuilding !== b.id) badStarBuildingCost.push(`${b.id}:requiresTech:${b.requiresTech}`);
   }
   check(badStarBuildingCost.length === 0, '建筑三类成本（costMaterials/costGoods/costStarItems）id 合法且与解锁科技双向对应', badStarBuildingCost.slice(0, 8).join('; '));
+  const starTierById = new Map(ST.STAR_RECIPES.map((r) => [r.id, r.tier]));
+  const badCenterCostTier = [];
+  for (const b of ST.STAR_BUILDINGS.filter((x) => x.id >= 'B47')) {
+    for (const id of Object.keys(b.costStarItems || {})) {
+      if (starTierById.get(id) !== 1) badCenterCostTier.push(`${b.id}:${id}`);
+    }
+  }
+  check(badCenterCostTier.length === 0, '一阶研究院 B47–B54 的建造成本只耗一阶特材 M01–M15，不再要求二阶特材', badCenterCostTier.join(', '));
+  check(ST.STAR_TECHS.filter((t) => t.phase === '中心建设').every((t) => eq(t.prerequisites, ['T47'])),
+    '一阶制品科技 T50–T57 的前置统一为 T47，不被二阶科技 T48/T49 反向卡住');
+  check(ST.STAR_TECH_BY_ID.T49.name === '二阶制品集成总则' && eq(t49.prerequisites, ['T47', 'T48']),
+    'T49 明确命名为「二阶制品集成总则」，仍在二阶材料线 T47/T48 之后');
   check(ST.STAR_BUILDINGS.filter((b) => b.id === 'B45' || b.id === 'B46').every((b) => !b.costGoods) && ST.STAR_BUILDINGS.filter((b) => b.id >= 'B47').every((b) => !b.costMaterials), 'B45/B46 不耗星产（只 raw + 可选 M）；B47–B54 不耗 raw（改耗星产 + M）');
   check(ST.STAR_BUILDINGS[0].costStarItems === undefined && eq(ST.STAR_BUILDINGS[1].costStarItems, { M01: 4, M07: 2 }), 'B45 无星工实物成本；B46 = M01×4 + M07×2');
   // 阶段 4A 范围守卫（取代阶段 1 的“尚未并入”）：B45–B54 / T47–T65 已并入现有数据表，旧 44 / 46 项在前不动
@@ -4350,9 +4368,15 @@ const WORKBOOK = {
   const s4Avail1 = TECHS.getAvailableTechs(['T18']).map((t) => t.id);
   check(s4Avail1.includes('T47') && !s4Avail1.includes('T48'), 'getAvailableTechs：T18 单独齐 → T47 出现；T48 仍被 T47/T21 前置挡住');
   const s4Avail2 = TECHS.getAvailableTechs(['T18', 'T47', 'T21']).map((t) => t.id);
-  check(s4Avail2.includes('T48') && !s4Avail2.includes('T49'), 'getAvailableTechs：T47+T21 齐 → T48 出现；T49 仍缺 T48（满足前置才会出现）');
+  check(s4Avail2.includes('T48') && s4Avail2.includes('T50') && !s4Avail2.includes('T49'),
+    'getAvailableTechs：T47+T21 齐 → T48 与一阶中心建设 T50–T57 均出现；T49 仍缺 T48');
+  check(['T50','T51','T52','T53','T54','T55','T56','T57'].every((id) => {
+    const t = TECHS.getTechById(id);
+    return t.prerequisites.length === 1 && t.prerequisites[0] === 'T47';
+  }), '一阶制品科技 T50–T57 只前置 T47，不被二阶科技 T49 反卡');
   const s4Avail3 = TECHS.getAvailableTechs(['T47', 'T48']).map((t) => t.id);
-  check(s4Avail3.includes('T49') && !s4Avail3.includes('T50'), 'getAvailableTechs：T47+T48 齐 → T49 集成总则出现；T50 仍缺 T49');
+  check(s4Avail3.includes('T49') && s4Avail3.includes('T50'),
+    'getAvailableTechs：T47+T48 齐 → T49 二阶集成总则与一阶中心建设科技都可用');
   const s4Buildable1 = BD.getBuildableBuildings(['T47']).map((b) => b.id);
   check(s4Buildable1.includes('B45') && !s4Buildable1.includes('B46') && !s4Buildable1.includes('B54'), 'getBuildableBuildings([T47]) 只含 B45，不含 B46/B54');
   const s4BuildableAll = BD.getBuildableBuildings(allStarTechIds).map((b) => b.id);
@@ -4553,18 +4577,18 @@ const WORKBOOK = {
   const s4P47Base = COSTS.getBuildingCostProfile(s4B47Def, s4BaseColony());
   const s4P47Disc = COSTS.getBuildingCostProfile(s4B47Def, s4ModColony());
   check(s4P47Base.gold === Math.ceil(220000 * 1.2) && s4P47Base.alloy === Math.ceil(650 * 1.2)
-    && eq(s4P47Base.starItems, { M08: 4, M18: 2 }),
-  'B47 基础 profile：金币 264000 / 合金 780 / starItems=M08×4+M18×2');
+    && eq(s4P47Base.starItems, { M08: 4, M07: 2, M13: 2 }),
+  'B47 基础 profile：金币 264000 / 合金 780 / starItems=M08×4+M07×2+M13×2');
   check(s4P47Disc.gold === Math.ceil(220000 * 0.756) && s4P47Disc.alloy === Math.ceil(650 * 0.756)
     && s4P47Disc.gold < s4P47Base.gold && s4P47Disc.alloy < s4P47Base.alloy
-    && eq(s4P47Disc.starItems, s4P47Base.starItems) && eq(s4P47Disc.starItems, { M08: 4, M18: 2 }),
-  'B47 折后 profile：金币 166320 / 合金 492（旧规则生效），starItems 仍固定 M08×4+M18×2（不吃领袖/星球/B39 折扣）',
+    && eq(s4P47Disc.starItems, s4P47Base.starItems) && eq(s4P47Disc.starItems, { M08: 4, M07: 2, M13: 2 }),
+  'B47 折后 profile：金币 166320 / 合金 492（旧规则生效），starItems 仍固定 M08×4+M07×2+M13×2（不吃领袖/星球/B39 折扣）',
   J({ gold: s4P47Disc.gold, alloy: s4P47Disc.alloy, starItems: s4P47Disc.starItems }));
   const s4P45Copy = COSTS.getBuildingCostProfile(s4B45Def, s4BaseColony());
   s4P45Copy.starItems.M01 = 123;
   const s4P47Copy = COSTS.getBuildingCostProfile(s4B47Def, s4BaseColony());
   s4P47Copy.starItems.M08 = 999;
-  check(s4B45Def.costStarItems === undefined && s4B47Def.costStarItems.M08 === 4 && s4B47Def.costStarItems.M18 === 2,
+  check(s4B45Def.costStarItems === undefined && s4B47Def.costStarItems.M08 === 4 && s4B47Def.costStarItems.M07 === 2 && s4B47Def.costStarItems.M13 === 2,
     'cost profile 的 starItems 是拷贝：改返回值不会改 BuildingDef 数据');
   const s4Refund45 = COSTS.getBuildingRefundProfile(s4B45Def, s4BaseColony());
   check(eq(s4Refund45.starItems, {}) && s4Refund45.gold === Math.floor(s4P45.gold * 0.4)
@@ -4587,16 +4611,16 @@ const WORKBOOK = {
   'B46 缺星工：不扣金币/合金/原料、不生成实例、原状态零改动');
 
   // B47 缺星工但星产足够：星产也不能先扣
-  const s4B47Miss = s4CostGame({ goods: { lumen_algae: 50 }, industry: s4Ind({ materials: { M08: 4, M18: 1 } }) });
+  const s4B47Miss = s4CostGame({ goods: { lumen_algae: 50 }, industry: s4Ind({ materials: { M08: 4, M07: 2, M13: 1 } }) });
   const s4B47MissBefore = J(s4B47Miss);
   const s4B47MissApplied = ACTIONS.applyBuildColonyBuilding(s4B47Miss, 'B47');
   check(!s4B47MissApplied.result.success && s4B47MissApplied.state === s4B47Miss
-    && s4B47MissApplied.result.message.includes(INV.getStarRecipeName('M18'))
-    && s4B47MissApplied.result.message.includes(INV.getStarItemTierLabel('M18'))
-    && !s4B47MissApplied.result.message.includes('M18')
+    && s4B47MissApplied.result.message.includes(INV.getStarRecipeName('M13'))
+    && s4B47MissApplied.result.message.includes(INV.getStarItemTierLabel('M13'))
+    && !s4B47MissApplied.result.message.includes('M13')
     && s4B47Miss.mining.goods.lumen_algae === 50 && s4B47Miss.starIndustry.materials.M08 === 4
     && J(s4B47Miss) === s4B47MissBefore,
-  'B47 缺 M18×1（星产 lumen_algae 50 足够）→ 拒绝；金币/星产/已有星工 M08 全部不扣');
+  'B47 缺一阶 M13×1（星产 lumen_algae 50 足够）→ 拒绝；金币/星产/已有星工 M08/M07 全部不扣');
 
   // B46 成功（旧成本 + 星工）
   const s4B46Base = s4CostGame({ industry: s4Ind({ materials: { M01: 10, M07: 5 } }) });
@@ -4620,18 +4644,18 @@ const WORKBOOK = {
   // B47 成功（折扣 + 星产 + 星工）
   const s4B47Base = s4CostGame({
     goods: { lumen_algae: 50 },
-    industry: s4Ind({ materials: { M08: 10, M18: 5 } }),
+    industry: s4Ind({ materials: { M08: 10, M07: 5, M13: 5 } }),
     colonyExtra: { planetType: 'ocean', leaders: [{ id: 'L18', level: 3, name: '盖亚·行星之心' }] },
     buildings: [makeOldBuilding('B39', 's4-b39', { assignedPop: 2 })],
   });
   const s4B47Profile = COSTS.getBuildingCostProfile(s4B47Def, s4B47Base.ships[0].colony);
   const s4B47Applied = ACTIONS.applyBuildColonyBuilding(s4B47Base, 'B47');
   check(s4B47Applied.result.success
-    && eq(s4B47Applied.state.starIndustry.materials, { M08: 6, M18: 3 })
+    && eq(s4B47Applied.state.starIndustry.materials, { M08: 6, M07: 3, M13: 3 })
     && s4B47Applied.state.ships[0].gold === s4B47Base.ships[0].gold - s4B47Profile.gold
     && s4B47Applied.state.ships[0].alloy === s4B47Base.ships[0].alloy - s4B47Profile.alloy
     && s4B47Applied.state.mining.goods.lumen_algae === 50 - 8,
-  'B47 成功：星工固定扣 M08×4/M18×2（折扣不缩水）；金币/合金按 0.756 扣；星产扣 8');
+  'B47 成功：星工固定扣 M08×4/M07×2/M13×2（折扣不缩水）；金币/合金按 0.756 扣；星产扣 8');
   check(s4B47Base.starIndustry.materials.M08 === 10 && s4B47Base.mining.goods.lumen_algae === 50,
     'B47 建造成功不改入参（星工 10 与星产 50 原样）');
 
@@ -4684,11 +4708,11 @@ const WORKBOOK = {
     && s4C46Cancelled.ships[0].materials.quantum === s4C46Built.ships[0].materials.quantum + s4C46Profile.materials.quantum
     && s4C46Cancelled.ships[0].materials.dark_matter === s4C46Built.ships[0].materials.dark_matter + s4C46Profile.materials.dark_matter,
   'B46 取消：金币×0.4（floor）、合金/原料×0.7（floor）按实付退，写回金币/合金/原料');
-  const s4C47Base = s4CostGame({ goods: { lumen_algae: 50 }, industry: s4Ind({ materials: { M08: 10, M18: 5 } }) });
+  const s4C47Base = s4CostGame({ goods: { lumen_algae: 50 }, industry: s4Ind({ materials: { M08: 10, M07: 5, M13: 5 } }) });
   const s4C47Built = ACTIONS.applyBuildColonyBuilding(s4C47Base, 'B47').state;
   const s4C47Uid = s4C47Built.ships[0].colony.buildings.find((b) => b.defId === 'B47').uid;
   const s4C47Cancelled = ACTIONS.applyCancelBuilding(s4C47Built, s4C47Uid).state;
-  check(s4C47Cancelled.starIndustry.materials.M08 === 10 && s4C47Cancelled.starIndustry.materials.M18 === 5
+  check(s4C47Cancelled.starIndustry.materials.M08 === 10 && s4C47Cancelled.starIndustry.materials.M07 === 5 && s4C47Cancelled.starIndustry.materials.M13 === 5
     && s4C47Cancelled.ships[0].colony.buildings.length === 0
     && s4C47Cancelled.mining.goods.lumen_algae === s4C47Built.mining.goods.lumen_algae,
   'B47 取消：星工全额回 10/5；星产不退（42 保持），实例移除');
@@ -4710,14 +4734,14 @@ const WORKBOOK = {
     && /在制批次/.test(s4DGuardApplied.result.message) && /停机/.test(s4DGuardApplied.result.message),
   '拆除守卫：uid 产线 batch 非 null → 拒绝并给中文原因（先停机等本批完成）', s4DGuardApplied.result.message);
   check(J(s4DGuard) === s4DGuardBefore && s4DGuard.ships[0].colony.buildings.some((b) => b.uid === s4DUid)
-    && s4DGuard.starIndustry.materials.M08 === 6 && s4DGuard.starIndustry.materials.M18 === 3
+    && s4DGuard.starIndustry.materials.M08 === 6 && s4DGuard.starIndustry.materials.M07 === 3 && s4DGuard.starIndustry.materials.M13 === 3
     && s4DGuard.starIndustry.lines[s4DUid].batch !== null,
-  '在制拆除被拒：建筑/星工库存 6/3/产线 batch 均不改状态');
+  '在制拆除被拒：建筑/星工库存 6/3/3/产线 batch 均不改状态');
   const s4DRefund = COSTS.getBuildingRefundProfile(s4B47Def, s4DBuilt.ships[0].colony);
   const s4DWaitLine = withLine(s4DBuilt, s4DUid, { recipeId: 'SP01', mode: 'continuous', batch: null });
   const s4DWait = ACTIONS.applyDemolishBuilding(s4DWaitLine, s4DUid);
   check(s4DWait.result.success
-    && s4DWait.state.starIndustry.materials.M08 === 10 && s4DWait.state.starIndustry.materials.M18 === 5
+    && s4DWait.state.starIndustry.materials.M08 === 10 && s4DWait.state.starIndustry.materials.M07 === 5 && s4DWait.state.starIndustry.materials.M13 === 5
     && !s4DWait.state.ships[0].colony.buildings.some((b) => b.uid === s4DUid)
     && !hasOwn(s4DWait.state.starIndustry.lines, s4DUid),
   '等待（continuous, batch=null）可拆除：星工全额回 10/5，建筑与产线条目都清理');
@@ -4737,7 +4761,7 @@ const WORKBOOK = {
     && s4DWait.state.starIndustry.materials.M08 === 10,
   '重复拆除同一 uid：建筑不存在 → 拒绝，不再退料（只退一次）');
   check(/if \(prev\.starIndustry\.lines\[uid\]\?\.batch != null\)[\s\S]{0,260}?return \{ state: prev/.test(rActionsSrc)
-    && rActionsSrc.indexOf('prev.starIndustry.lines[uid]?.batch != null') < rActionsSrc.indexOf('const refund = getBuildingRefundProfile(def, s.colony);\n    s.gold += refund.gold;\n    pushGoldLog(s, prev.turn, refund.gold, \'拆除建筑返还\')'),
+    && rActionsSrc.indexOf('prev.starIndustry.lines[uid]?.batch != null') < rActionsSrc.lastIndexOf('const refund = getBuildingRefundProfile(def, s.colony);'),
   '拆除守卫在退料/改状态之前（源码顺序与行为均证明）');
   check(/const missingStar = firstMissingStarItems\(prev\.starIndustry, costProfile\.starItems\);/.test(rActionsSrc)
     && /const starIndustry = Object\.keys\(costProfile\.starItems\)\.length > 0[\s\S]{0,120}?deductStarItems\(prev\.starIndustry, costProfile\.starItems\)/.test(rActionsSrc)
