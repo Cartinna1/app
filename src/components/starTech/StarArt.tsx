@@ -16,11 +16,14 @@ interface StarArtProps {
   muted?: boolean;
   /** 可选：按宿主页面覆盖占位方块尺寸（如殖民建筑卡沿用旧建筑 250/80、旧科技卡 200） */
   sizeClass?: string;
+  /** 紧凑列表头像：只显示建筑名首字，不显示完整名称与“立绘位”说明。 */
+  compact?: boolean;
 }
 
 /**
  * 星工制造的统一美术占位（阶段 5A；5B1 增加科技图标位）。
- * 全部尺寸在这里收口：建筑 96/112、产物 80/88、投入 chip 32、仓库 56/64、图谱小卡 48、主视觉 16:9、科技图标 64。
+ * 全部尺寸在这里收口：默认建筑 96/112、产物 80/88、投入 chip 32、仓库 56/64、图谱小卡 48、主视觉 16:9、科技图标 64。
+ * 产线重排：紧凑头像用 compact＋60/54，抽屉/右侧详情覆盖为建筑 112/144、产物 112；默认值仍供其他宿主沿用。
  * 真实美术资源未到位时显示带中文名/阶位的深色斜纹占位块；**不向玩家显示内部编号**；缺图不得隐藏整张卡。
  * 后续接图时可在 img 的 onError 里只隐藏 img 自身，不能把本占位块连同卡片隐藏。
  */
@@ -77,7 +80,7 @@ const NAME_CLASS: Record<StarArtKind, string> = {
 
 const STRIPE_BG = 'repeating-linear-gradient(135deg, rgba(148,163,184,0.09) 0px, rgba(148,163,184,0.09) 1px, transparent 1px, transparent 7px)';
 
-function StarArtBase({ kind, id, code, tier = 1, muted = false, sizeClass }: StarArtProps) {
+function StarArtBase({ kind, id, code, tier = 1, muted = false, sizeClass, compact = false }: StarArtProps) {
   const tone = TIER_CLASS[tier];
   const role = ROLE_LABEL[kind];
   const recipeName = STAR_RECIPE_BY_ID[id as StarRecipeId]?.name;
@@ -108,11 +111,15 @@ function StarArtBase({ kind, id, code, tier = 1, muted = false, sizeClass }: Sta
         </>
       )}
       {shown && (
-        <span className={`relative max-w-full px-1 text-center font-bold leading-tight ${tone.id} ${NAME_CLASS[kind]}`}>
-          {shown}
-        </span>
+        compact ? (
+          <span className={`relative text-[26px] font-bold leading-none ${tone.id}`}>{shown.slice(0, 1)}</span>
+        ) : (
+          <span className={`relative max-w-full px-1 text-center font-bold leading-tight ${tone.id} ${NAME_CLASS[kind]}`}>
+            {shown}
+          </span>
+        )
       )}
-      {role && (
+      {role && !compact && (
         <span className={`relative mt-1 text-[8px] leading-none tracking-wide text-slate-500 ${kind === 'warehouse' ? 'md:text-[9px]' : ''}`}>
           {kind === 'hero' ? `${role} · 16:9` : role}
         </span>

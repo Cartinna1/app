@@ -5669,12 +5669,16 @@ const WORKBOOK = {
   console.log('\n[34] 阶段5A · StarTechPanel 三视图（生产线 / 仓库 / 图谱）与美术占位尺寸');
   check(/export default memo\(StarTechPanel\);/.test(s5aPanelSrc),
     'StarTechPanel 默认 export default memo(StarTechPanel)');
-  check((s5aPanelSrc.match(/useState</g) || []).length === 4
-    && !/useEffect\(/.test(s5aPanelSrc)
+  check((s5aPanelSrc.match(/useState[<(]/g) || []).length === 8
+    && s5aPanelSrc.includes("useState<LineFilter>('all')")
+    && s5aPanelSrc.includes('useState<string | null>(null)')
+    && s5aPanelSrc.includes('useState(false)')
     && s5aPanelSrc.includes("useState<StarTechMainView>('lines')")
     && s5aPanelSrc.includes("useState<WarehouseCategoryId>('m1')")
-    && s5aPanelSrc.includes("useState<StarProductId>('SP01')"),
-  'StarTechPanel 只存 4 个选择/提示 state：子视图默认 lines、仓库默认 m1（一阶特材）、图谱默认 SP01；无业务派生 state / effect');
+    && s5aPanelSrc.includes("useState<StarProductId>('SP01')")
+    && s5aPanelSrc.includes("document.body.style.overflow = 'hidden'")
+    && s5aPanelSrc.includes("window.addEventListener('keydown', onKeyDown)"),
+  'StarTechPanel 的 8 个 state 全是选择/提示/抽屉开关 UI 态（子视图 lines、仓库 m1、图谱 SP01、筛选 all、选中产线 null、两个抽屉 false）；effect 仅负责抽屉滚动锁、焦点归还与 Esc 关闭');
 
   const s5aViewTabsBlock = s5aPanelSrc.slice(
     s5aPanelSrc.indexOf('const STAR_TECH_VIEW_TABS'),
@@ -5693,11 +5697,15 @@ const WORKBOOK = {
   check(s5aPanelSrc.includes('星工库存') && s5aPanelSrc.includes('getStarInventoryTotal(gameState)')
     && s5aPanelSrc.includes('gameState.starIndustry.materials') && s5aPanelSrc.includes('gameState.starIndustry.products'),
   '顶部提示「星工库存 N 件」= materials + products 库存求和（只读）');
-  check(s5aPanelSrc.includes('连产中') && s5aPanelSrc.includes('单批在制')
-    && s5aPanelSrc.includes('连产等待') && s5aPanelSrc.includes('停机 ')
-    && s5aPanelSrc.includes('status === \'continuous-waiting\'')
-    && s5aPanelSrc.includes('status === \'stop-after-current\''),
-  '生产线顶部四状态计数：连产中 / 单批在制 / 连产等待 / 停机（覆盖全部六种视图状态）');
+  check(s5aPanelSrc.includes('const LINE_FILTERS')
+    && ['全部', '运行中', '等待', '异常', '停机'].every((label) => s5aPanelSrc.includes(`label: '${label}'`))
+    && s5aPanelSrc.includes('lineGroupCounts[getLineFilterGroup(item)]++')
+    && s5aPanelSrc.includes("if (view.paused) return 'paused'")
+    && s5aPanelSrc.includes("if (view.status === 'continuous-waiting') return 'waiting'")
+    && s5aPanelSrc.includes("if (view.inProduction) return 'running'")
+    && s5aPanelSrc.includes("return 'stopped'")
+    && s5aPanelSrc.includes('onClick={() => chooseLineFilter(filter.id)}'),
+  '生产线顶部是可用于筛选的聚合计数：全部 / 运行中 / 等待 / 异常 / 停机；paused/waiting/inProduction/stopped 分组互斥覆盖全部活跃视图状态');
   check(s5aPanelSrc.includes('全部停机（完成当前批）')
     && s5aPanelSrc.includes('onClick={() => showFeedback(onStopAll())}')
     && s5aPanelSrc.includes('disabled={!hasRunningLine}')
@@ -5891,6 +5899,64 @@ const WORKBOOK = {
     && s5aPanelSrc.includes('selectedId: StarProductId')
     && s5aPanelSrc.includes('collectedInTier'),
   '图谱选择态提升到 StarTechPanel 的 SP01 state（子组件只接收 selectedId / onSelectProduct），不存 codex、不改 state');
+
+  // --------------------------------------------------------------------------
+  // 星工界面重排：手机紧凑列表＋底部抽屉，桌面左列表＋右固定详情，图谱同用抽屉组件。
+  const s5aMobileSheetUses = (s5aPanelSrc.match(/<MobileDetailSheet\b/g) || []).length;
+  check(s5aPanelSrc.includes('function MobileDetailSheet({')
+    && s5aMobileSheetUses === 2
+    && s5aPanelSrc.includes('fixed inset-0 z-50 flex items-end lg:hidden')
+    && s5aPanelSrc.includes('max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-3xl')
+    && s5aPanelSrc.includes('role="dialog"')
+    && s5aPanelSrc.includes('aria-modal="true"')
+    && s5aPanelSrc.includes('bodyRef.current?.scrollTo({ top: 0 })')
+    && s5aPanelSrc.includes("if (event.key === 'Escape')")
+    && s5aPanelSrc.includes('previousFocus?.focus({ preventScroll: true })')
+    && s5aPanelSrc.includes('overflow-y-auto overscroll-contain'),
+  '手机详情统一为可复用底部抽屉：生产线/图谱各用一次；固定最大88dvh、独立滚动、Esc/遮罩关闭、锁定背景滚轮并归还焦点');
+  check(s5aPanelSrc.includes('function StarLineCompactRow({')
+    && s5aPanelSrc.includes('const badge = getCompactLineBadge(view);')
+    && s5aPanelSrc.includes("const secondary = waiting ? (view.waitingReason ?? '等待开工') : (recipe?.name ?? '未选择配方');")
+    && s5aPanelSrc.includes('aria-label={`查看${title}详情`}')
+    && s5aPanelSrc.includes('aria-pressed={selected}')
+    && s5aPanelSrc.includes('<StarArt kind="building" id={defId} compact sizeClass="w-[60px] h-[60px] md:w-[54px] md:h-[54px]" />')
+    && !s5aPanelSrc.includes('xl:grid-cols-2'),
+  '生产线总览改为紧凑行：建筑头像60/54、配方或等待原因单行、短状态、在制进度；旧双列大卡布局已删除');
+  check(s5aPanelSrc.includes("lg:grid-cols-[minmax(330px,380px)_minmax(0,1fr)] xl:grid-cols-[440px_minmax(0,1fr)]")
+    && s5aPanelSrc.includes('<aside className="min-w-0 space-y-2.5" aria-label="星工产线列表">')
+    && s5aPanelSrc.includes('<div className="hidden min-w-0 lg:sticky lg:top-2 lg:block">')
+    && s5aPanelSrc.includes('{materialEntries.map((entry) => (')
+    && s5aPanelSrc.includes('{researchEntries.map((entry) => (')
+    && s5aPanelSrc.includes("if (window.matchMedia('(max-width: 1023px)').matches) setLineSheetOpen(true);")
+    && s5aPanelSrc.includes('open={lineSheetOpen && !!selectedEntry}')
+    && s5aPanelSrc.includes('resetKey={selectedEntry?.instance.uid}'),
+  '生产线桌面端=左侧紧凑列表＋右侧sticky详情；窄屏点击仅打开选中产线的底部抽屉，不在页面下方展开全部卡片');
+  check(s5aPanelSrc.includes('<StarArt kind="building" id={defId} sizeClass="w-28 h-28 md:w-36 md:h-36" />')
+    && s5aPanelSrc.includes('sizeClass="w-28 h-28"')
+    && s5aArtSrc.includes('compact?: boolean')
+    && s5aArtSrc.includes('compact = false')
+    && s5aArtSrc.includes('{role && !compact && (')
+    && s5aArtSrc.includes('shown.slice(0, 1)')
+    && s5aPanelSrc.includes('min-h-[30px] rounded-md px-2 py-0.5 text-[11px] font-bold transition-colors md:min-h-[32px] md:px-2.5 md:py-1'),
+  '建筑/产物图放大：详情建筑112（手机）/144（桌面）、产物112；紧凑头像走StarArt compact单字占位；手机模式按钮30px、桌面恢复32px');
+  check(s5aPanelSrc.includes('const [selectedLineUid, setSelectedLineUid]')
+    && s5aPanelSrc.includes('const [lineSheetOpen, setLineSheetOpen]')
+    && s5aPanelSrc.includes('const [codexDetailOpen, setCodexDetailOpen]')
+    && s5aPanelSrc.includes('const selectCodexProduct = (id: StarProductId) => {')
+    && s5aPanelSrc.includes("if (window.matchMedia('(max-width: 1023px)').matches) setCodexDetailOpen(true);")
+    && s5aPanelSrc.includes('open={detailOpen} title="图谱详情" onClose={onCloseDetail} resetKey={selectedId}')
+    && s5aPanelSrc.includes('<aside className="hidden w-full shrink-0 lg:sticky lg:top-2 lg:block lg:w-[380px] xl:w-[440px]">')
+    && s5aPanelSrc.includes('<div className="grid grid-cols-2 gap-1.5 xl:grid-cols-3 2xl:grid-cols-4">')
+    && s5aPanelSrc.includes("setLineSheetOpen(false);\n    setCodexDetailOpen(false);"),
+  '图谱手机端改为点选开同一底部抽屉（resetKey切项回顶）；桌面保留右侧sticky详情；宽屏网格2→3→4列；切主视图关闭抽屉');
+  check(s5aPanelSrc.includes('function getLineFilterGroup(view: StarLineView): Exclude<LineFilter, \'all\'>')
+    && s5aPanelSrc.includes('const filteredEntries = activeEntries.filter')
+    && s5aPanelSrc.includes('const materialEntries = filteredEntries.filter')
+    && s5aPanelSrc.includes('const researchEntries = filteredEntries.filter')
+    && s5aPanelSrc.includes('onClick={() => chooseLineFilter(\'all\')}')
+    && s5aPanelSrc.includes('当前分组没有已建成产线。')
+    && s5aPanelSrc.includes('aria-label="在建星工建筑"'),
+  '状态筛选是纯派生视图：六个状态映射 running/waiting/paused/stopped；固定材料基座→研究院分组；空筛选有回“查看全部”，在建单独折叠行');
 
   // --------------------------------------------------------------------------
   console.log('\n[35] 阶段5B1 · 殖民面板星工门槛 / 深空制造分类 / 新建筑与新科技美术占位（源码 + 数据断言）');

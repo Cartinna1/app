@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { GameState } from '@/types/game';
 import type { BuildingDef, BuildingInstance } from '@/types/colony';
 import type {
@@ -32,7 +32,7 @@ import { getStarItemCount, isStarMaterialId } from '@/lib/starTech/inventory';
 import { getStarLineView } from '@/lib/starTech/view';
 import type { StarLinePauseFlag, StarLineView } from '@/lib/starTech/view';
 import type { StarTechActionFeedback } from '@/hooks/useStarTech';
-import { AlertTriangle, Check, Factory, Landmark, Lock, Package, Users, Zap } from 'lucide-react';
+import { AlertTriangle, Check, ChevronRight, Factory, Landmark, Lock, Package, Users, Zap } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import StarArt from './StarArt';
 
@@ -52,6 +52,7 @@ type StarTechMainView = 'lines' | 'warehouse' | 'codex';
 type WarehouseCategoryId = 'm1' | 'm2' | 'sp1' | 'sp2' | 'sp3';
 type StartMode = 'single' | 'continuous';
 type LineTone = 'single' | 'continuous' | 'waiting' | 'paused' | 'stop';
+type LineFilter = 'all' | 'running' | 'waiting' | 'paused' | 'stopped';
 
 interface StarLineEntry {
   instance: BuildingInstance;
@@ -155,6 +156,20 @@ const MODE_BUTTONS: Array<{ id: 'stop' | StartMode; label: string }> = [
   { id: 'continuous', label: '连产' },
 ];
 
+const LINE_FILTERS: Array<{
+  id: LineFilter;
+  label: string;
+  text: string;
+  active: string;
+  dot: string;
+}> = [
+  { id: 'all', label: '全部', text: 'text-cyan-100', active: 'border-cyan-400/60 bg-cyan-500/15', dot: 'bg-cyan-300' },
+  { id: 'running', label: '运行中', text: 'text-teal-300', active: 'border-teal-400/50 bg-teal-500/10', dot: 'bg-teal-400' },
+  { id: 'waiting', label: '等待', text: 'text-amber-300', active: 'border-amber-400/50 bg-amber-500/10', dot: 'bg-amber-400' },
+  { id: 'paused', label: '异常', text: 'text-red-300', active: 'border-red-400/50 bg-red-500/10', dot: 'bg-red-400' },
+  { id: 'stopped', label: '停机', text: 'text-slate-300', active: 'border-slate-500/70 bg-slate-700/40', dot: 'bg-slate-400' },
+];
+
 function getStarLineEntries(gameState: GameState): StarLineEntry[] {
   const buildings = gameState.ships[0]?.colony?.buildings ?? [];
   const indexed: Array<{ instance: BuildingInstance; defId: StarBuildingId }> = [];
@@ -221,6 +236,44 @@ function getLineTone(view: StarLineView): LineTone {
   }
 }
 
+/** 紧凑列表的分组：异常/等待优先，其次在制，其余归停机。 */
+function getLineFilterGroup(view: StarLineView): Exclude<LineFilter, 'all'> {
+  if (view.paused) return 'paused';
+  if (view.status === 'continuous-waiting') return 'waiting';
+  if (view.inProduction) return 'running';
+  return 'stopped';
+}
+
+/** 列表行只给一句短状态；完整的 paused/waiting 原因留在详情。 */
+function getCompactLineBadge(view: StarLineView): { label: string; tone: LineTone } {
+  if (view.status === 'continuous-waiting' && view.paused) {
+    const flag = view.pauseFlags[0];
+    return { label: flag ? `等待${PAUSE_LABELS[flag]}` : '等待开工', tone: 'waiting' };
+  }
+  if (view.paused) {
+    const flag = view.pauseFlags[0];
+    return { label: flag ? PAUSE_LABELS[flag] : '异常', tone: 'paused' };
+  }
+  if (view.status === 'single') {
+    return { label: `单批 ${view.progress}/${view.turns}`, tone: 'single' };
+  }
+  if (view.status === 'continuous') {
+    return { label: `连产 ${view.progress}/${view.turns}`, tone: 'continuous' };
+  }
+  if (view.status === 'stop-after-current') {
+    return { label: '本批后停机', tone: 'waiting' };
+  }
+  if (view.status === 'continuous-waiting') {
+    return { label: '等待开工', tone: 'waiting' };
+  }
+  return { label: '停机', tone: 'stop' };
+}
+
+function getLineEntryTitle(entry: StarLineEntry): string {
+  const isFurnace = entry.defId === 'B45' || entry.defId === 'B46';
+  return isFurnace ? `${entry.def.name} · ${entry.ordinal}号炉` : entry.def.name;
+}
+
 function getModePlanText(status: StarLineView['status']): string {
   switch (status) {
     case 'single':
@@ -237,7 +290,8 @@ function getModePlanText(status: StarLineView['status']): string {
 }
 
 function getModeButtonClass(mode: 'stop' | StartMode, selected: boolean, disabled: boolean): string {
-  const base = 'min-h-[32px] rounded-md px-2.5 py-1 text-[11px] font-bold transition-colors';
+  // 手机端压缩“停机/单批/连产”模式条，把空间让给建筑图与配方图；桌面维持原触达高度。
+  const base = 'min-h-[30px] rounded-md px-2 py-0.5 text-[11px] font-bold transition-colors md:min-h-[32px] md:px-2.5 md:py-1';
   if (selected) {
     if (mode === 'single') return `${base} bg-blue-500/25 text-blue-200`;
     if (mode === 'continuous') return `${base} bg-teal-500/25 text-teal-200`;
@@ -370,7 +424,7 @@ function StarLineCard({
       <span className={`absolute inset-y-4 left-0 w-[3px] rounded-r ${toneMeta.bar}`} aria-hidden="true" />
 
       <div className="flex gap-3 md:gap-4">
-        <StarArt kind="building" id={defId} />
+        <StarArt kind="building" id={defId} sizeClass="w-28 h-28 md:w-36 md:h-36" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0">
@@ -463,7 +517,7 @@ function StarLineCard({
             )}
           </div>
           <div className="flex shrink-0 flex-col items-center gap-1">
-            <StarArt kind="product" id={recipe?.id ?? '—'} tier={recipe?.tier} muted={!recipe} />
+            <StarArt kind="product" id={recipe?.id ?? '—'} tier={recipe?.tier} muted={!recipe} sizeClass="w-28 h-28" />
             <span className="text-[10px] text-slate-500">{recipe ? '本批产物' : '产物位'}</span>
           </div>
         </div>
@@ -666,6 +720,209 @@ function StarLineCard({
   );
 }
 
+/** 生产线总览的紧凑行：只显示建筑、短状态、当前配方/等待原因与在制进度。 */
+function StarLineCompactRow({
+  gameState,
+  entry,
+  selected,
+  onSelect,
+}: {
+  gameState: GameState;
+  entry: StarLineEntry;
+  selected: boolean;
+  onSelect: (uid: string) => void;
+}) {
+  const { instance, defId } = entry;
+  const uid = instance.uid;
+  const title = getLineEntryTitle(entry);
+  if (!instance.active) {
+    const turns = Math.max(1, entry.def.buildTurns);
+    const done = Math.min(Math.max(0, instance.buildProgress), turns);
+    const buildPct = Math.min(100, Math.max(0, Math.round((done / turns) * 100)));
+    return (
+      <div className="rounded-xl border border-dashed border-slate-700/75 bg-slate-900/40 px-3 py-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <StarArt kind="building" id={defId} muted compact sizeClass="w-[60px] h-[60px] md:w-[54px] md:h-[54px]" />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="min-w-0 truncate text-[15px] font-bold text-slate-300 md:text-sm xl:text-[15px]">{title}</h3>
+              <span className="shrink-0 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-300">建造中</span>
+            </div>
+            <p className="mt-1 text-[11px] text-slate-500">未完工 · 建造进度 {done}/{turns} 回合，完工入驻后才可操作</p>
+            <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-slate-800">
+              <div className="h-full rounded-full bg-amber-400/60" style={{ width: `${buildPct}%` }} />
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  const view = getStarLineView(gameState, uid);
+  const toneMeta = LINE_TONE_META[getLineTone(view)];
+  const badge = getCompactLineBadge(view);
+  const line = gameState.starIndustry.lines[uid];
+  const recipeId = view.inProduction ? view.batchRecipeId : (line?.recipeId ?? null);
+  const recipe = recipeId ? STAR_RECIPE_BY_ID[recipeId] : null;
+  const waiting = view.status === 'continuous-waiting' && !!view.waitingReason;
+  const secondary = waiting ? (view.waitingReason ?? '等待开工') : (recipe?.name ?? '未选择配方');
+  const progressPct = view.inProduction && view.turns > 0
+    ? Math.max(0, Math.min(100, Math.round((view.progress / view.turns) * 100)))
+    : 0;
+  return (
+    <button
+      type="button"
+      aria-label={`查看${title}详情`}
+      aria-pressed={selected}
+      onClick={() => onSelect(uid)}
+      className={`relative w-full min-w-0 overflow-hidden rounded-xl border px-3 py-2 text-left transition-colors ${
+        selected
+          ? 'border-cyan-500/55 bg-cyan-950/20'
+          : 'border-slate-700/65 bg-slate-900/55 hover:border-slate-500/70 hover:bg-slate-900/80'
+      }`}
+    >
+      <span className={`absolute inset-y-2.5 left-0 w-[3px] rounded-r ${toneMeta.bar}`} aria-hidden="true" />
+      <div className="flex min-w-0 items-center gap-2.5">
+        <StarArt kind="building" id={defId} compact sizeClass="w-[60px] h-[60px] md:w-[54px] md:h-[54px]" />
+        <div className="min-w-0 flex-1">
+          <h3 className="min-w-0 truncate text-[15px] font-bold leading-snug text-slate-100 md:text-sm xl:text-[15px]">{title}</h3>
+          <p className={`mt-0.5 min-w-0 truncate text-[11px] leading-relaxed md:text-[11px] ${waiting ? 'text-amber-200/90' : 'text-slate-400'}`} title={secondary}>
+            {secondary}
+          </p>
+          {view.inProduction && (
+            <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-slate-800">
+              <div className={`h-full rounded-full transition-all ${toneMeta.bar}`} style={{ width: `${progressPct}%` }} />
+            </div>
+          )}
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-1.5">
+          <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold leading-tight ${LINE_TONE_META[badge.tone].badge}`}>
+            {badge.label}
+          </span>
+          <span className="inline-flex items-center gap-0.5 text-[10px] text-slate-500">
+            详情
+            <ChevronRight size={12} aria-hidden="true" />
+          </span>
+        </div>
+      </div>
+    </button>
+  );
+}
+
+function StarFeedbackBanner({
+  feedback,
+  onClose,
+}: {
+  feedback: { ok: boolean; message: string } | null;
+  onClose: () => void;
+}) {
+  if (!feedback) return null;
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-[11px] leading-relaxed md:text-xs ${
+        feedback.ok
+          ? 'border-teal-500/40 bg-teal-950/30 text-teal-200'
+          : 'border-amber-500/40 bg-amber-950/30 text-amber-200'
+      }`}
+    >
+      {feedback.ok
+        ? <Check size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+        : <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />}
+      <span className="min-w-0 flex-1">{feedback.message}</span>
+      <button
+        type="button"
+        onClick={onClose}
+        className="shrink-0 font-bold underline decoration-dotted underline-offset-2 hover:text-white"
+      >
+        关闭
+      </button>
+    </div>
+  );
+}
+
+/** 手机端唯一详情容器：固定头部、内部滚动，避免切项时整页移动。 */
+function MobileDetailSheet({
+  open,
+  title,
+  onClose,
+  resetKey,
+  children,
+}: {
+  open: boolean;
+  title: string;
+  onClose: () => void;
+  resetKey?: string | number;
+  children: ReactNode;
+}) {
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    document.body.style.overflow = 'hidden';
+    panelRef.current?.focus({ preventScroll: true });
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+      previousFocus?.focus({ preventScroll: true });
+    };
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    bodyRef.current?.scrollTo({ top: 0 });
+  }, [open, resetKey]);
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex items-end lg:hidden">
+      <button
+        type="button"
+        aria-label="关闭详情遮罩"
+        onClick={onClose}
+        className="absolute inset-0 h-full w-full cursor-default bg-slate-950/80 backdrop-blur-[2px]"
+      />
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="relative z-10 flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-3xl border-x border-t border-slate-600/70 bg-slate-950 shadow-2xl shadow-black/60 outline-none"
+      >
+        <div className="shrink-0 px-4 pb-2 pt-2">
+          <div className="mx-auto mb-2 h-1.5 w-12 rounded-full bg-slate-600" aria-hidden="true" />
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs font-bold tracking-wide text-slate-300">{title}</span>
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex min-h-[36px] items-center rounded-lg border border-slate-700/80 bg-slate-900/80 px-3 text-xs font-bold text-slate-200"
+            >
+              关闭
+            </button>
+          </div>
+        </div>
+        <div
+          ref={bodyRef}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-[max(1rem,env(safe-area-inset-bottom))] md:px-4"
+        >
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function StarWarehouseView({
   gameState,
   categoryId,
@@ -765,7 +1022,7 @@ function StarWarehouseView({
   );
 }
 
-function StarCodexView({
+function StarCodexDetail({
   gameState,
   selectedId,
   onSelectProduct,
@@ -774,11 +1031,6 @@ function StarCodexView({
   selectedId: StarProductId;
   onSelectProduct: (id: StarProductId) => void;
 }) {
-  const collectedCount = STAR_PRODUCTS.reduce(
-    (count, def) => count + (gameState.starIndustry.codex.includes(def.id) ? 1 : 0),
-    0,
-  );
-  const progressPct = Math.round((collectedCount / STAR_PRODUCTS.length) * 100);
   const selected = STAR_PRODUCT_BY_ID[selectedId];
   const selectedCollected = gameState.starIndustry.codex.includes(selected.id);
   const requiredTechId = getStarRecipeRequiredTech(selected.id);
@@ -788,6 +1040,115 @@ function StarCodexView({
     .filter((def) => def.buildingId === selected.buildingId)
     .sort((a, b) => a.tier - b.tier);
 
+  return (
+    <div className="rounded-2xl border border-slate-700/70 bg-slate-900/70 p-3 md:p-4">
+      <StarArt kind="hero" id={selected.id} tier={selected.tier} />
+      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+        <span className={`rounded border px-1.5 py-0.5 text-[10px] ${TIER_META[selected.tier].badge}`}>
+          {TIER_META[selected.tier].label} · 星工制品
+        </span>
+        <span
+          className={`rounded border px-1.5 py-0.5 text-[10px] ${
+            selectedCollected
+              ? 'border-amber-400/50 bg-amber-500/10 text-amber-200'
+              : 'border-dashed border-slate-600 text-slate-400'
+          }`}
+        >
+          {selectedCollected ? '已收录' : '未收录'}
+        </span>
+      </div>
+      <h3 className="mt-2 text-lg font-bold text-white md:text-xl">
+        {selected.name}
+      </h3>
+      <p className="mt-1.5 text-xs leading-relaxed text-slate-400">{selected.description}</p>
+
+      <dl className="mt-3 grid grid-cols-2 gap-2 text-[11px]">
+        <div className="rounded-lg border border-slate-800 bg-slate-950/30 px-2.5 py-2">
+          <dt className="text-[10px] text-slate-500">制造建筑</dt>
+          <dd className="mt-0.5 font-medium leading-snug text-slate-200">{building.name}</dd>
+        </div>
+        <div className="rounded-lg border border-slate-800 bg-slate-950/30 px-2.5 py-2">
+          <dt className="text-[10px] text-slate-500">本工序周期</dt>
+          <dd className="mt-0.5 font-medium text-slate-200">{selected.turns} 回合/批</dd>
+        </div>
+        <div className="rounded-lg border border-slate-800 bg-slate-950/30 px-2.5 py-2">
+          <dt className="text-[10px] text-slate-500">基准收购价</dt>
+          <dd className="mt-0.5 font-mono font-medium text-slate-200">{selected.basePrice}</dd>
+        </div>
+        <div className="rounded-lg border border-slate-800 bg-slate-950/30 px-2.5 py-2">
+          <dt className="text-[10px] text-slate-500">解锁科技</dt>
+          <dd className="mt-0.5 font-medium leading-snug text-slate-200">
+            {requiredTech ? requiredTech.name : '未知'}
+          </dd>
+        </div>
+      </dl>
+
+      <div className="mt-3">
+        <div className="text-[11px] font-bold text-slate-300">配方关系</div>
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          {selected.inputs.map((input) => (
+            <span
+              key={`${input.source}-${input.id}`}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/50 px-1.5 py-1 text-[10px] text-slate-300"
+            >
+              <StarArt kind="input" id={input.id} code={getInputMark(input)} tier={getInputTier(input)} />
+              <span>{getInputName(input)} ×{input.amount}</span>
+            </span>
+          ))}
+          <span className="text-slate-500" aria-hidden="true">→</span>
+          <span className="inline-flex items-center rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2 py-1 text-[11px] font-bold text-cyan-200">
+            {selected.name} ×1
+          </span>
+        </div>
+      </div>
+
+      <div className="mt-3">
+        <div className="text-[11px] font-bold text-slate-300">同院造物 · {building.name}</div>
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          {sameBuildingChain.map((item, index) => (
+            <span key={item.id} className="inline-flex items-center gap-1.5">
+              {index > 0 && <span className="text-slate-600" aria-hidden="true">→</span>}
+              <button
+                type="button"
+                onClick={() => onSelectProduct(item.id)}
+                className={`rounded-lg border px-2 py-1 text-left text-[10px] leading-snug transition-colors ${
+                  item.id === selected.id
+                    ? 'border-cyan-400/60 bg-cyan-500/10 text-cyan-200'
+                    : 'border-slate-700/70 text-slate-400 hover:border-slate-500 hover:text-slate-200'
+                }`}
+              >
+                {item.name}
+              </button>
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <p className="mt-3 rounded-lg border border-slate-800 bg-slate-950/40 px-2.5 py-2 text-[10px] leading-relaxed text-slate-500">
+        图鉴只读：首次造出即永久收录，不随出售或消耗熄灭。全收集无战力加成，仅纪念展示。
+      </p>
+    </div>
+  );
+}
+
+function StarCodexView({
+  gameState,
+  selectedId,
+  onSelectProduct,
+  detailOpen,
+  onCloseDetail,
+}: {
+  gameState: GameState;
+  selectedId: StarProductId;
+  onSelectProduct: (id: StarProductId) => void;
+  detailOpen: boolean;
+  onCloseDetail: () => void;
+}) {
+  const collectedCount = STAR_PRODUCTS.reduce(
+    (count, def) => count + (gameState.starIndustry.codex.includes(def.id) ? 1 : 0),
+    0,
+  );
+  const progressPct = Math.round((collectedCount / STAR_PRODUCTS.length) * 100);
   return (
     <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
       <div className="min-w-0 flex-1 space-y-3">
@@ -816,7 +1177,7 @@ function StarCodexView({
                 <h3 className={`text-xs font-bold ${TIER_META[tier].text}`}>{TIER_META[tier].label}星工制品</h3>
                 <span className="text-[10px] text-slate-500">{collectedInTier} / {items.length} 已收录</span>
               </div>
-              <div className="grid grid-cols-2 gap-1.5 xl:grid-cols-3">
+              <div className="grid grid-cols-2 gap-1.5 xl:grid-cols-3 2xl:grid-cols-4">
                 {items.map((product) => {
                   const collected = gameState.starIndustry.codex.includes(product.id);
                   const isSelected = product.id === selectedId;
@@ -852,95 +1213,14 @@ function StarCodexView({
         })}
       </div>
 
-      <aside className="w-full shrink-0 lg:sticky lg:top-2 lg:w-[380px] xl:w-[440px]">
-        <div className="rounded-2xl border border-slate-700/70 bg-slate-900/70 p-3 md:p-4">
-          <StarArt kind="hero" id={selected.id} tier={selected.tier} />
-          <div className="mt-3 flex flex-wrap items-center gap-1.5">
-            <span className={`rounded border px-1.5 py-0.5 text-[10px] ${TIER_META[selected.tier].badge}`}>
-              {TIER_META[selected.tier].label} · 星工制品
-            </span>
-            <span
-              className={`rounded border px-1.5 py-0.5 text-[10px] ${
-                selectedCollected
-                  ? 'border-amber-400/50 bg-amber-500/10 text-amber-200'
-                  : 'border-dashed border-slate-600 text-slate-400'
-              }`}
-            >
-              {selectedCollected ? '已收录' : '未收录'}
-            </span>
-          </div>
-          <h3 className="mt-2 text-lg font-bold text-white md:text-xl">
-            {selected.name}
-          </h3>
-          <p className="mt-1.5 text-xs leading-relaxed text-slate-400">{selected.description}</p>
-
-          <dl className="mt-3 grid grid-cols-2 gap-2 text-[11px]">
-            <div className="rounded-lg border border-slate-800 bg-slate-950/30 px-2.5 py-2">
-              <dt className="text-[10px] text-slate-500">制造建筑</dt>
-              <dd className="mt-0.5 font-medium leading-snug text-slate-200">{building.name}</dd>
-            </div>
-            <div className="rounded-lg border border-slate-800 bg-slate-950/30 px-2.5 py-2">
-              <dt className="text-[10px] text-slate-500">本工序周期</dt>
-              <dd className="mt-0.5 font-medium text-slate-200">{selected.turns} 回合/批</dd>
-            </div>
-            <div className="rounded-lg border border-slate-800 bg-slate-950/30 px-2.5 py-2">
-              <dt className="text-[10px] text-slate-500">基准收购价</dt>
-              <dd className="mt-0.5 font-mono font-medium text-slate-200">{selected.basePrice}</dd>
-            </div>
-            <div className="rounded-lg border border-slate-800 bg-slate-950/30 px-2.5 py-2">
-              <dt className="text-[10px] text-slate-500">解锁科技</dt>
-              <dd className="mt-0.5 font-medium leading-snug text-slate-200">
-                {requiredTech ? requiredTech.name : '未知'}
-              </dd>
-            </div>
-          </dl>
-
-          <div className="mt-3">
-            <div className="text-[11px] font-bold text-slate-300">配方关系</div>
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              {selected.inputs.map((input) => (
-                <span
-                  key={`${input.source}-${input.id}`}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/50 px-1.5 py-1 text-[10px] text-slate-300"
-                >
-                  <StarArt kind="input" id={input.id} code={getInputMark(input)} tier={getInputTier(input)} />
-                  <span>{getInputName(input)} ×{input.amount}</span>
-                </span>
-              ))}
-              <span className="text-slate-500" aria-hidden="true">→</span>
-              <span className="inline-flex items-center rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2 py-1 text-[11px] font-bold text-cyan-200">
-                {selected.name} ×1
-              </span>
-            </div>
-          </div>
-
-          <div className="mt-3">
-            <div className="text-[11px] font-bold text-slate-300">同院造物 · {building.name}</div>
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              {sameBuildingChain.map((item, index) => (
-                <span key={item.id} className="inline-flex items-center gap-1.5">
-                  {index > 0 && <span className="text-slate-600" aria-hidden="true">→</span>}
-                  <button
-                    type="button"
-                    onClick={() => onSelectProduct(item.id)}
-                    className={`rounded-lg border px-2 py-1 text-left text-[10px] leading-snug transition-colors ${
-                      item.id === selected.id
-                        ? 'border-cyan-400/60 bg-cyan-500/10 text-cyan-200'
-                        : 'border-slate-700/70 text-slate-400 hover:border-slate-500 hover:text-slate-200'
-                    }`}
-                  >
-                    {item.name}
-                  </button>
-                </span>
-              ))}
-            </div>
-          </div>
-
-          <p className="mt-3 rounded-lg border border-slate-800 bg-slate-950/40 px-2.5 py-2 text-[10px] leading-relaxed text-slate-500">
-            图鉴只读：首次造出即永久收录，不随出售或消耗熄灭。全收集无战力加成，仅纪念展示。
-          </p>
-        </div>
+      <aside className="hidden w-full shrink-0 lg:sticky lg:top-2 lg:block lg:w-[380px] xl:w-[440px]">
+        <StarCodexDetail gameState={gameState} selectedId={selectedId} onSelectProduct={onSelectProduct} />
       </aside>
+      <MobileDetailSheet open={detailOpen} title="图谱详情" onClose={onCloseDetail} resetKey={selectedId}>
+        <div className="pb-1">
+          <StarCodexDetail gameState={gameState} selectedId={selectedId} onSelectProduct={onSelectProduct} />
+        </div>
+      </MobileDetailSheet>
     </div>
   );
 }
@@ -956,21 +1236,27 @@ function StarTechPanel({
   const [warehouseCategory, setWarehouseCategory] = useState<WarehouseCategoryId>('m1');
   const [codexSelectedId, setCodexSelectedId] = useState<StarProductId>('SP01');
   const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+  const [lineFilter, setLineFilter] = useState<LineFilter>('all');
+  const [selectedLineUid, setSelectedLineUid] = useState<string | null>(null);
+  const [lineSheetOpen, setLineSheetOpen] = useState(false);
+  const [codexDetailOpen, setCodexDetailOpen] = useState(false);
 
   const entries = getStarLineEntries(gameState);
   const activeEntries = entries.filter((entry) => entry.instance.active);
-  const inactiveCount = entries.length - activeEntries.length;
+  const inactiveEntries = entries.filter((entry) => !entry.instance.active);
   const activeViews = activeEntries.map((entry) => getStarLineView(gameState, entry.instance.uid));
-  const counts = {
-    continuous: activeViews.filter((item) => item.status === 'continuous').length,
-    single: activeViews.filter((item) => item.status === 'single').length,
-    waiting: activeViews.filter((item) => item.status === 'continuous-waiting').length,
-    stopped: activeViews.filter((item) => (
-      item.status === 'idle-unselected'
-      || item.status === 'idle-selected'
-      || item.status === 'stop-after-current'
-    )).length,
-  };
+  const activeViewByUid = new Map(activeEntries.map((entry, index) => [entry.instance.uid, activeViews[index]] as const));
+  const lineGroupCounts: Record<Exclude<LineFilter, 'all'>, number> = { running: 0, waiting: 0, paused: 0, stopped: 0 };
+  for (const item of activeViews) lineGroupCounts[getLineFilterGroup(item)]++;
+  const filteredEntries = activeEntries.filter((entry) => (
+    lineFilter === 'all'
+    || getLineFilterGroup(activeViewByUid.get(entry.instance.uid)!) === lineFilter
+  ));
+  const materialEntries = filteredEntries.filter((entry) => entry.defId === 'B45' || entry.defId === 'B46');
+  const researchEntries = filteredEntries.filter((entry) => entry.defId !== 'B45' && entry.defId !== 'B46');
+  const selectedEntry = filteredEntries.find((entry) => entry.instance.uid === selectedLineUid)
+    ?? filteredEntries[0]
+    ?? null;
   const hasRunningLine = Object.values(gameState.starIndustry.lines).some((line) => line.mode !== 'stop');
   const totalItems = getStarInventoryTotal(gameState);
   const hasColony = gameState.ships[0]?.colony?.phase === 'active';
@@ -991,6 +1277,27 @@ function StarTechPanel({
   const openView = (next: StarTechMainView) => {
     setView(next);
     setFeedback(null);
+    setLineSheetOpen(false);
+    setCodexDetailOpen(false);
+  };
+
+  const chooseLineFilter = (next: LineFilter) => {
+    setLineFilter(next);
+    const first = activeEntries.find((entry) => (
+      next === 'all'
+      || getLineFilterGroup(getStarLineView(gameState, entry.instance.uid)) === next
+    ));
+    setSelectedLineUid(first?.instance.uid ?? null);
+  };
+
+  const selectLine = (uid: string) => {
+    setSelectedLineUid(uid);
+    if (window.matchMedia('(max-width: 1023px)').matches) setLineSheetOpen(true);
+  };
+
+  const selectCodexProduct = (id: StarProductId) => {
+    setCodexSelectedId(id);
+    if (window.matchMedia('(max-width: 1023px)').matches) setCodexDetailOpen(true);
   };
 
   return (
@@ -1043,52 +1350,33 @@ function StarTechPanel({
         <span className="hidden shrink-0 pb-2 text-[10px] text-slate-600 sm:block">48 种星工实物 · 24 张永久图谱</span>
       </div>
 
-      {feedback && (
-        <div
-          role="status"
-          aria-live="polite"
-          className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-[11px] leading-relaxed md:text-xs ${
-            feedback.ok
-              ? 'border-teal-500/40 bg-teal-950/30 text-teal-200'
-              : 'border-amber-500/40 bg-amber-950/30 text-amber-200'
-          }`}
-        >
-          {feedback.ok
-            ? <Check size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-            : <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />}
-          <span className="min-w-0 flex-1">{feedback.message}</span>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="shrink-0 font-bold underline decoration-dotted underline-offset-2 hover:text-white"
-          >
-            关闭
-          </button>
-        </div>
-      )}
+      <StarFeedbackBanner feedback={feedback} onClose={() => setFeedback(null)} />
 
       {view === 'lines' && (
         <div className="space-y-3">
           <div className="flex flex-col gap-2.5 rounded-xl border border-slate-700/60 bg-slate-900/60 p-3 md:flex-row md:items-center md:justify-between">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <span className="inline-flex items-center gap-1.5 text-[11px] text-teal-300">
-                <span className={`h-2 w-2 rounded-full ${LINE_TONE_META.continuous.dot}`} aria-hidden="true" />
-                连产中 <b className="font-mono text-sm">{counts.continuous}</b>
-              </span>
-              <span className="inline-flex items-center gap-1.5 text-[11px] text-blue-300">
-                <span className={`h-2 w-2 rounded-full ${LINE_TONE_META.single.dot}`} aria-hidden="true" />
-                单批在制 <b className="font-mono text-sm">{counts.single}</b>
-              </span>
-              <span className="inline-flex items-center gap-1.5 text-[11px] text-amber-300">
-                <span className={`h-2 w-2 rounded-full ${LINE_TONE_META.waiting.dot}`} aria-hidden="true" />
-                连产等待 <b className="font-mono text-sm">{counts.waiting}</b>
-              </span>
-              <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-300">
-                <span className={`h-2 w-2 rounded-full ${LINE_TONE_META.stop.dot}`} aria-hidden="true" />
-                停机 <b className="font-mono text-sm">{counts.stopped}</b>
-              </span>
-              <span className="text-[10px] text-slate-500">
-                共 {activeEntries.length} 条已建成产线{inactiveCount > 0 ? ` · 另有 ${inactiveCount} 座未完工` : ''}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {LINE_FILTERS.map((filter) => {
+                const count = filter.id === 'all' ? activeEntries.length : lineGroupCounts[filter.id];
+                const active = lineFilter === filter.id;
+                return (
+                  <button
+                    key={filter.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => chooseLineFilter(filter.id)}
+                    className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-bold transition-colors ${filter.text} ${
+                      active ? filter.active : 'border-slate-700/70 bg-slate-900/55 hover:bg-slate-800/60'
+                    }`}
+                  >
+                    <span className={`h-1.5 w-1.5 rounded-full ${filter.dot}`} aria-hidden="true" />
+                    {filter.label}
+                    <b className="font-mono text-sm tabular-nums">{count}</b>
+                  </button>
+                );
+              })}
+              <span className="ml-1 text-[10px] text-slate-500">
+                共 {activeEntries.length} 条已建成产线{inactiveEntries.length > 0 ? ` · 另有 ${inactiveEntries.length} 座未完工` : ''}
               </span>
             </div>
             <button
@@ -1115,19 +1403,122 @@ function StarTechPanel({
                   星工建筑正在建造中；完工并安排人员入驻后，才可以选择配方与开工。
                 </p>
               )}
-              <div className="grid gap-3 xl:grid-cols-2">
-                {entries.map((entry) => (
-                  <StarLineCard
-                    key={entry.instance.uid}
-                    gameState={gameState}
-                    entry={entry}
-                    onSetRecipe={onSetRecipe}
-                    onStartBatch={onStartBatch}
-                    onStopLine={onStopLine}
-                    onFeedback={showFeedback}
-                  />
-                ))}
+              <div className={`grid items-start gap-3 md:gap-4 ${activeEntries.length > 0 ? 'lg:grid-cols-[minmax(330px,380px)_minmax(0,1fr)] xl:grid-cols-[440px_minmax(0,1fr)]' : ''}`}>
+                <aside className="min-w-0 space-y-2.5" aria-label="星工产线列表">
+                  {activeEntries.length > 0 && filteredEntries.length === 0 && (
+                    <div className="rounded-xl border border-dashed border-slate-700/70 bg-slate-900/40 px-3 py-4 text-center text-xs text-slate-400">
+                      当前分组没有已建成产线。
+                      <button
+                        type="button"
+                        onClick={() => chooseLineFilter('all')}
+                        className="ml-2 font-bold text-cyan-300 underline decoration-dotted underline-offset-2"
+                      >
+                        查看全部
+                      </button>
+                    </div>
+                  )}
+                  {materialEntries.length > 0 && (
+                    <section aria-label="材料基座产线">
+                      <div className="flex items-center gap-2 px-1">
+                        <h3 className="text-xs font-bold tracking-wide text-slate-400">材料基座</h3>
+                        <span className="text-[10px] text-slate-600">{materialEntries.length} 条</span>
+                        <span className="h-px min-w-0 flex-1 bg-slate-800" aria-hidden="true" />
+                      </div>
+                      <div className="mt-1.5 space-y-1.5">
+                        {materialEntries.map((entry) => (
+                          <StarLineCompactRow
+                            key={entry.instance.uid}
+                            gameState={gameState}
+                            entry={entry}
+                            selected={selectedEntry?.instance.uid === entry.instance.uid}
+                            onSelect={selectLine}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                  {researchEntries.length > 0 && (
+                    <section aria-label="研究院产线">
+                      <div className="flex items-center gap-2 px-1">
+                        <h3 className="text-xs font-bold tracking-wide text-slate-400">研究院</h3>
+                        <span className="text-[10px] text-slate-600">{researchEntries.length} 条</span>
+                        <span className="h-px min-w-0 flex-1 bg-slate-800" aria-hidden="true" />
+                      </div>
+                      <div className="mt-1.5 space-y-1.5">
+                        {researchEntries.map((entry) => (
+                          <StarLineCompactRow
+                            key={entry.instance.uid}
+                            gameState={gameState}
+                            entry={entry}
+                            selected={selectedEntry?.instance.uid === entry.instance.uid}
+                            onSelect={selectLine}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                  {inactiveEntries.length > 0 && (
+                    <section aria-label="在建星工建筑">
+                      <div className="flex items-center gap-2 px-1">
+                        <h3 className="text-xs font-bold tracking-wide text-slate-500">在建</h3>
+                        <span className="text-[10px] text-slate-600">{inactiveEntries.length} 座</span>
+                        <span className="h-px min-w-0 flex-1 bg-slate-800" aria-hidden="true" />
+                      </div>
+                      <div className="mt-1.5 space-y-1.5">
+                        {inactiveEntries.map((entry) => (
+                          <StarLineCompactRow
+                            key={entry.instance.uid}
+                            gameState={gameState}
+                            entry={entry}
+                            selected={false}
+                            onSelect={selectLine}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                </aside>
+
+                {activeEntries.length > 0 && (
+                  <div className="hidden min-w-0 lg:sticky lg:top-2 lg:block">
+                    {selectedEntry ? (
+                      <StarLineCard
+                        gameState={gameState}
+                        entry={selectedEntry}
+                        onSetRecipe={onSetRecipe}
+                        onStartBatch={onStartBatch}
+                        onStopLine={onStopLine}
+                        onFeedback={showFeedback}
+                      />
+                    ) : (
+                      <div className="rounded-xl border border-dashed border-slate-700/70 bg-slate-900/40 px-4 py-10 text-center text-xs text-slate-400">
+                        当前分组没有已建成产线，请切换筛选或查看全部。
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
+
+              <MobileDetailSheet
+                open={lineSheetOpen && !!selectedEntry}
+                title="生产线详情"
+                onClose={() => setLineSheetOpen(false)}
+                resetKey={selectedEntry?.instance.uid}
+              >
+                <div className="space-y-2 pb-1">
+                  <StarFeedbackBanner feedback={feedback} onClose={() => setFeedback(null)} />
+                  {selectedEntry && (
+                    <StarLineCard
+                      gameState={gameState}
+                      entry={selectedEntry}
+                      onSetRecipe={onSetRecipe}
+                      onStartBatch={onStartBatch}
+                      onStopLine={onStopLine}
+                      onFeedback={showFeedback}
+                    />
+                  )}
+                </div>
+              </MobileDetailSheet>
             </>
           )}
         </div>
@@ -1146,7 +1537,9 @@ function StarTechPanel({
         <StarCodexView
           gameState={gameState}
           selectedId={codexSelectedId}
-          onSelectProduct={setCodexSelectedId}
+          onSelectProduct={selectCodexProduct}
+          detailOpen={codexDetailOpen}
+          onCloseDetail={() => setCodexDetailOpen(false)}
         />
       )}
     </section>
