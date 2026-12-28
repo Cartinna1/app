@@ -742,7 +742,7 @@ function StarLineCompactRow({
     return (
       <div className="rounded-xl border border-dashed border-slate-700/75 bg-slate-900/40 px-3 py-2">
         <div className="flex min-w-0 items-center gap-2.5">
-          <StarArt kind="building" id={defId} muted compact sizeClass="w-[60px] h-[60px] md:w-[54px] md:h-[54px]" />
+          <StarArt kind="building" id={defId} muted compact thumb sizeClass="w-[60px] h-[60px] md:w-[54px] md:h-[54px]" />
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2">
               <h3 className="min-w-0 truncate text-[15px] font-bold text-slate-300 md:text-sm xl:text-[15px]">{title}</h3>
@@ -782,7 +782,7 @@ function StarLineCompactRow({
     >
       <span className={`absolute inset-y-2.5 left-0 w-[3px] rounded-r ${toneMeta.bar}`} aria-hidden="true" />
       <div className="flex min-w-0 items-center gap-2.5">
-        <StarArt kind="building" id={defId} compact sizeClass="w-[60px] h-[60px] md:w-[54px] md:h-[54px]" />
+        <StarArt kind="building" id={defId} compact thumb sizeClass="w-[60px] h-[60px] md:w-[54px] md:h-[54px]" />
         <div className="min-w-0 flex-1">
           <h3 className="min-w-0 truncate text-[15px] font-bold leading-snug text-slate-100 md:text-sm xl:text-[15px]">{title}</h3>
           <p className={`mt-0.5 min-w-0 truncate text-[11px] leading-relaxed md:text-[11px] ${waiting ? 'text-amber-200/90' : 'text-slate-400'}`} title={secondary}>

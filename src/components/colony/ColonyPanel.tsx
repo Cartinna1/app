@@ -150,8 +150,8 @@ function StarBuildingArt({ id, name, large = false }: { id: string; name: string
     ? 'w-[80px] h-[80px] md:w-[250px] md:h-[250px]'
     : 'w-[60px] h-[60px] md:w-[80px] md:h-[80px]';
   return (
-    <span role="img" aria-label={`${name}（星工建筑占位）`} className="flex-shrink-0">
-      <StarArt kind="building" id={id} sizeClass={sizeClass} />
+    <span role="img" aria-label={`${name}（星工建筑）`} className="flex-shrink-0">
+      <StarArt kind="building" id={id} sizeClass={sizeClass} thumb={!large} />
     </span>
   );
 }

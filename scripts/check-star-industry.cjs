@@ -4197,7 +4197,7 @@ const WORKBOOK = {
   // --------------------------------------------------------------------------
   console.log('\n[20] 阶段3 · useTurn / 预告 / ColonyPanel 接线（行为 + 源码锁）');
   const rootDir = pathMod.resolve(__dirname, '..');
-  const readSrc = (rel) => fs.readFileSync(pathMod.join(rootDir, rel), 'utf8');
+  const readSrc = (rel) => fs.readFileSync(pathMod.join(rootDir, rel), 'utf8').replace(/\r\n/g, '\n');
   const useTurnSrc = readSrc('src/hooks/useTurn.ts');
   check(/import\s*\{[^}]*\bprocessStarIndustryTurn\b[^}]*\}\s*from\s*['"]@\/lib\/starTech\/turn['"]/.test(useTurnSrc)
     && /import\s*\{[^}]*\bgetStarStartGate\b[^}]*\}\s*from\s*['"]@\/lib\/starTech\/powerGate['"]/.test(useTurnSrc),
@@ -5854,12 +5854,12 @@ const WORKBOOK = {
     && s5aPanelSrc.includes('<StarArt kind="codex"')
     && s5aPanelSrc.includes('<StarArt kind="hero"'),
   '六类美术位都由统一 StarArt 占位组件渲染（无 onError 隐藏卡；不使用 <img> 加载 48 格大图）');
-  check(!/<img\b/.test(s5aArtSrc) && !/<img\b/.test(s5aPanelSrc)
+  check(/<img\b/.test(s5aArtSrc) && /onError\s*=/.test(s5aArtSrc) && !/<img\b/.test(s5aPanelSrc)
     && !/https?:\/\//.test(s5aArtSrc + s5aPanelSrc)
-    && !/onError\s*=/.test(s5aArtSrc + s5aPanelSrc)
-    && s5aArtSrc.includes('aria-hidden="true"')
+    && s5aArtSrc.includes('failedSrc') && s5aArtSrc.includes('getStarArtSrc')
+    && s5aArtSrc.includes('aria-hidden={imageSrc ? undefined : true}')
     && (s5aPanelSrc.match(/aria-hidden="true"/g) || []).length >= 10,
-  '占位为纯 CSS 斜纹块（无外网资源 / 无 img / 无 onError 隐卡）；装饰图标和占位块 aria-hidden');
+  '真实美术走统一 StarArt：仅 StarArt 渲染 <img> 且有 onError 回退占位；无外网资源，占位仍 aria-hidden，缺图不隐藏卡片');
   check(s5aArtSrc.includes("building: '立绘位'")
     && s5aArtSrc.includes("product: '产物位'")
     && s5aArtSrc.includes("hero: '主视觉位'")
@@ -5919,7 +5919,7 @@ const WORKBOOK = {
     && s5aPanelSrc.includes("const secondary = waiting ? (view.waitingReason ?? '等待开工') : (recipe?.name ?? '未选择配方');")
     && s5aPanelSrc.includes('aria-label={`查看${title}详情`}')
     && s5aPanelSrc.includes('aria-pressed={selected}')
-    && s5aPanelSrc.includes('<StarArt kind="building" id={defId} compact sizeClass="w-[60px] h-[60px] md:w-[54px] md:h-[54px]" />')
+    && s5aPanelSrc.includes('<StarArt kind="building" id={defId} compact thumb sizeClass="w-[60px] h-[60px] md:w-[54px] md:h-[54px]" />')
     && !s5aPanelSrc.includes('xl:grid-cols-2'),
   '生产线总览改为紧凑行：建筑头像60/54、配方或等待原因单行、短状态、在制进度；旧双列大卡布局已删除');
   check(s5aPanelSrc.includes("lg:grid-cols-[minmax(330px,380px)_minmax(0,1fr)] xl:grid-cols-[440px_minmax(0,1fr)]")
@@ -5935,7 +5935,7 @@ const WORKBOOK = {
     && s5aPanelSrc.includes('sizeClass="w-28 h-28"')
     && s5aArtSrc.includes('compact?: boolean')
     && s5aArtSrc.includes('compact = false')
-    && s5aArtSrc.includes('{role && !compact && (')
+    && s5aArtSrc.includes('{!imageSrc && role && !compact && (')
     && s5aArtSrc.includes('shown.slice(0, 1)')
     && s5aPanelSrc.includes('min-h-[30px] rounded-md px-2 py-0.5 text-[11px] font-bold transition-colors md:min-h-[32px] md:px-2.5 md:py-1'),
   '建筑/产物图放大：详情建筑112（手机）/144（桌面）、产物112；紧凑头像走StarArt compact单字占位；手机模式按钮30px、桌面恢复32px');
@@ -5947,7 +5947,7 @@ const WORKBOOK = {
     && s5aPanelSrc.includes('open={detailOpen} title="图谱详情" onClose={onCloseDetail} resetKey={selectedId}')
     && s5aPanelSrc.includes('<aside className="hidden w-full shrink-0 lg:sticky lg:top-2 lg:block lg:w-[380px] xl:w-[440px]">')
     && s5aPanelSrc.includes('<div className="grid grid-cols-2 gap-1.5 xl:grid-cols-3 2xl:grid-cols-4">')
-    && s5aPanelSrc.includes("setLineSheetOpen(false);\n    setCodexDetailOpen(false);"),
+    && s5aPanelSrc.includes("setFeedback(null);\n    setLineSheetOpen(false);\n    setCodexDetailOpen(false);"),
   '图谱手机端改为点选开同一底部抽屉（resetKey切项回顶）；桌面保留右侧sticky详情；宽屏网格2→3→4列；切主视图关闭抽屉');
   check(s5aPanelSrc.includes('function getLineFilterGroup(view: StarLineView): Exclude<LineFilter, \'all\'>')
     && s5aPanelSrc.includes('const filteredEntries = activeEntries.filter')
@@ -6021,10 +6021,11 @@ const WORKBOOK = {
   const s5b1BuildingArtUses = (s5b1Panel.match(/<StarBuildingArt id=\{def\.id\} name=\{def\.name\} \/>/g) || []).length;
   check(s5b1BuildingArtUses === 2
     && s5b1Panel.includes('<StarBuildingArt id={def.id} name={def.name} large />')
-    && s5b1Panel.includes("<StarArt kind=\"building\" id={id} sizeClass={sizeClass} />")
+    && s5b1Panel.includes('<StarArt kind="building" id={id} sizeClass={sizeClass} thumb={!large} />')
     && s5b1Panel.includes("'w-[80px] h-[80px] md:w-[250px] md:h-[250px]'")
     && s5b1Panel.includes("'w-[60px] h-[60px] md:w-[80px] md:h-[80px]'")
-    && s5b1Panel.includes('role="img" aria-label={`${name}（星工建筑占位）`} className="flex-shrink-0"')
+    && s5b1Panel.includes('role="img" aria-label={`${name}（星工建筑）`} className="flex-shrink-0"')
+    && s5b1Panel.includes('<StarArt kind="building" id={id} sizeClass={sizeClass} thumb={!large} />')
     && s5b1Art.includes("tech: 'w-[200px] h-[200px]'")
     && s5b1Art.includes("tech: '科技图标位'")
     && s5b1Art.includes("tech: 'text-base md:text-lg'")
@@ -6313,6 +6314,55 @@ const WORKBOOK = {
     && s5b1Panel.includes('name={def.name} large />')
     && s5b1Art.includes("tech: 'w-[200px] h-[200px]'"),
     '手机端图片位：殖民页星工可建造建筑占位 80（桌面 250）、小卡 60/80、科研卡 200×200，与同页旧建筑/旧科技槽位一致；星工页 96/112 不变');
+
+  // --------------------------------------------------------------------------
+  console.log('\n[39] 阶段6 · 真实美术资源接入（统一路径 helper / 缺图占位 / 111 个部署文件）');
+  const ART = await import('@/lib/starTech/art');
+  const artPathFailures = [];
+  for (const b of ST.STAR_BUILDINGS) {
+    if (ART.getStarArtSrc('building', b.id) !== `/buildings/${b.id}.webp`) artPathFailures.push(`B:${b.id}`);
+    if (ART.getStarArtSrc('building', b.id, { thumb: true }) !== `/buildings/thumbs/${b.id}.webp`) artPathFailures.push(`T:${b.id}`);
+  }
+  for (const m of ST.STAR_MATERIALS) {
+    if (ART.getStarArtSrc('product', m.id) !== `/star-tech/materials/${m.id}.webp`) artPathFailures.push(`M-product:${m.id}`);
+    if (ART.getStarArtSrc('warehouse', m.id) !== `/star-tech/materials/${m.id}.webp`) artPathFailures.push(`M-warehouse:${m.id}`);
+    if (ART.getStarArtSrc('input', m.id) !== `/star-tech/materials/${m.id}.webp`) artPathFailures.push(`M-input:${m.id}`);
+  }
+  for (const p of ST.STAR_PRODUCTS) {
+    if (ART.getStarArtSrc('product', p.id) !== `/star-tech/products/${p.id}.webp`) artPathFailures.push(`SP-product:${p.id}`);
+    if (ART.getStarArtSrc('warehouse', p.id) !== `/star-tech/products/${p.id}.webp`) artPathFailures.push(`SP-warehouse:${p.id}`);
+    if (ART.getStarArtSrc('codex', p.id) !== `/star-tech/codex/${p.id}.webp`) artPathFailures.push(`SP-codex:${p.id}`);
+    if (ART.getStarArtSrc('hero', p.id) !== `/star-tech/codex/${p.id}.webp`) artPathFailures.push(`SP-hero:${p.id}`);
+  }
+  for (const t of ST.STAR_TECHS) {
+    if (ART.getStarArtSrc('tech', t.id) !== `/techs/${t.id}.webp`) artPathFailures.push(`T:${t.id}`);
+  }
+  check(artPathFailures.length === 0,
+    'getStarArtSrc 覆盖 10 建筑 + 24 特材 + 24 制品 + 24 图谱大图 + 19 科技，kind/目录全部对应清单', artPathFailures.join(', '));
+  check(ART.getStarArtSrc('input', 'carbon') === '/materials/carbon.png'
+    && ART.getStarArtSrc('input', 'frost_crystal') === '/planet-goods/frost_crystal.webp'
+    && ART.getStarArtSrc('building', 'B44') === null
+    && ART.getStarArtSrc('tech', 'T46') === null
+    && ART.getStarArtSrc('product', 'NOPE') === null
+    && ART.getStarArtSrc('input', 'bogus') === null,
+  '投入的旧原料/星产走既有图片路径；非星工 id / 未知 id 返回 null → StarArt 走占位（不拼必 404 路径）');
+  const artExpectedFiles = [];
+  for (const b of ST.STAR_BUILDINGS) {
+    artExpectedFiles.push(`buildings/${b.id}.webp`, `buildings/thumbs/${b.id}.webp`);
+  }
+  for (const m of ST.STAR_MATERIALS) artExpectedFiles.push(`star-tech/materials/${m.id}.webp`);
+  for (const p of ST.STAR_PRODUCTS) artExpectedFiles.push(`star-tech/products/${p.id}.webp`, `star-tech/codex/${p.id}.webp`);
+  for (const t of ST.STAR_TECHS) artExpectedFiles.push(`techs/${t.id}.webp`);
+  const artMissingFiles = artExpectedFiles.filter((rel) => {
+    const file = pathMod.join(rootDir, 'public', rel);
+    return !fs.existsSync(file) || fs.statSync(file).size <= 0;
+  });
+  check(artExpectedFiles.length === 111 && artMissingFiles.length === 0,
+    '101 张绘制资源（10 建筑主图 + 24 特材 + 24 制品 + 24 大图 + 19 科技）+ 10 张自动缩略图全部在位且非空',
+    artMissingFiles.slice(0, 8).join(', '));
+  check(s5aArtSrc.includes('getStarArtSrc') && s5aPanelSrc.includes('compact thumb')
+    && s5b1Panel.includes('thumb={!large}'),
+  '图片读取走统一路径 helper（StarArt）；紧凑建筑行/殖民页小卡用 160 缩略图，主图/详情用原图');
 
   // ==========================================================================
   console.log('\n=== 星工制造 · 阶段 1 + 阶段 2 + 阶段 3 + 阶段 4A + 阶段 4B + 阶段 5A + 阶段 5B1 + 阶段 5B2 验收结果 ===');
