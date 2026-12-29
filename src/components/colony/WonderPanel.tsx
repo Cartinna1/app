@@ -1,10 +1,12 @@
 import { useState, memo } from 'react';
 import { getWonderDef, ALL_WONDERS, toStageCost } from '@/data/colony/wonders';
-import { resourceAmount } from '@/lib/turn/resourceCost';
+import { formatCost, resourceAmount } from '@/lib/turn/resourceCost';
+import { formatStarItemCost, getStarItemNeeds, getStarItemTierLabel, getStarRecipeName } from '@/lib/starTech/inventory';
 import { RESOURCE_LABELS } from '@/data/colony/expeditions';
 import { getThumbPath } from '@/lib/assetThumb';
 import type { Colony } from '@/types/colony';
 import type { Mothership } from '@/types/game';
+import type { StarIndustryState } from '@/types/starTech';
 
 interface Props {
   colony: Colony;
@@ -16,6 +18,7 @@ interface Props {
   shipStardust: number;
   shipFood: number;
   shipMaterials: Record<string, number>;
+  starIndustry: StarIndustryState;
   onSelectWonder: (id: string) => { success: boolean; message: string };
   onSubmitResources: () => { success: boolean; message: string };
   onCompleteWonder: () => { success: boolean; message: string };
@@ -24,12 +27,13 @@ interface Props {
 
 function WonderPanel({
   colony, researchedCount, hasT25, conditionsMet,
-  shipGold, shipAlloy, shipStardust, shipFood, shipMaterials,
+  shipGold, shipAlloy, shipStardust, shipFood, shipMaterials, starIndustry,
   onSelectWonder, onSubmitResources, onCompleteWonder, onShowMsg,
 }: Props) {
   const ws = colony.wonder;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showConfirm, setShowConfirm] = useState(false);
+  const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
 
   // ===== 模式 1：未满足条件或未初始化 =====
   if ((!ws || ws.phase === 'inactive') && !conditionsMet) {
@@ -183,20 +187,34 @@ function WonderPanel({
     );
   }
 
-  // 当前阶段的投入与充足性判定：投入走唯一真值 toStageCost（与 useWonder 的校验/扣减同源），
-  // 持有量走 lib/turn/resourceCost.resourceAmount，名称走 RESOURCE_LABELS。
+  // 当前阶段的投入与充足性判定：普通资源走 toStageCost + resourceAmount；星工制品走 getStarItemNeeds；
+  // 与 useWonder 的 firstMissing / firstMissingStarItems 校验同源。
   // 面板只拿到拆分后的资源数值，故拼一个最小对象喂给真值函数（避免再写一份 11 项取值分支）。
   const shipLike = { gold: shipGold, food: shipFood, alloy: shipAlloy, stardust: shipStardust, materials: shipMaterials } as unknown as Mothership;
   const stageCost = toStageCost(stage);
   const haveOf = (key: string) => resourceAmount(shipLike, colony, key);
-  const allPassed = Object.entries(stageCost).every(([key, need]) => haveOf(key) >= need);
-  const allChecks = Object.entries(stageCost)
-    .filter(([key, need]) => haveOf(key) < need)
-    .map(([key, need]) => (
-      <span key={key} className="text-xs px-1.5 py-0.5 rounded bg-red-900/30 text-red-400">
-        {RESOURCE_LABELS[key] || key}：{haveOf(key).toLocaleString()}/{need.toLocaleString()}
+  const stageCostEntries = Object.entries(stageCost);
+  const starCost = stage.costStarItems;
+  const starItemRows = getStarItemNeeds(starIndustry, starCost ?? {});
+  const allPassed = stageCostEntries.every(([key, need]) => haveOf(key) >= need)
+    && starItemRows.every((row) => row.missing === 0);
+  // 全部阶段成本都展示（不是只列缺口）：交之前就能看清要交什么、要交多少、现在有多少。
+  const stageCostRows = stageCostEntries.map(([key, need]) => {
+    const have = haveOf(key);
+    const enough = have >= need;
+    return (
+      <span
+        key={key}
+        className={`text-xs px-1.5 py-0.5 rounded border ${
+          enough
+            ? 'bg-slate-900/70 border-slate-700 text-slate-300'
+            : 'bg-red-900/30 border-red-800/50 text-red-400'
+        }`}
+      >
+        {RESOURCE_LABELS[key] || key}：需 {need.toLocaleString()}（持有 {have.toLocaleString()}）
       </span>
-    ));
+    );
+  });
 
 
   return (
@@ -242,29 +260,75 @@ function WonderPanel({
         {/* 本回合需求 */}
         <div className="bg-slate-800/60 border border-slate-700 rounded-lg p-3 mb-3">
           <p className="text-xs text-slate-400 mb-2">本回合需缴纳资源（每游戏回合限交 1 次）</p>
-          <div className="flex flex-wrap gap-1 mb-3">{allChecks}</div>
+          <div className="flex flex-wrap gap-1 mb-3">{stageCostRows}</div>
+          {starItemRows.length > 0 && (
+            <div className="flex flex-wrap gap-1 mb-3">
+              <span className="text-xs text-slate-500 self-center">星工制品：</span>
+              {starItemRows.map((row) => (
+                <span
+                  key={row.id}
+                  className={`text-xs px-1.5 py-0.5 rounded border ${
+                    row.missing === 0
+                      ? 'bg-slate-900/70 border-slate-700 text-slate-300'
+                      : 'bg-red-900/30 border-red-800/50 text-red-400'
+                  }`}
+                >
+                  {getStarRecipeName(row.id)}（{getStarItemTierLabel(row.id)}）：需 {row.need.toLocaleString()}（持有 {row.have.toLocaleString()}）
+                </span>
+              ))}
+            </div>
+          )}
           {ws.submittedThisTurn ? (
             <div className="w-full px-4 py-3 rounded-lg text-lg font-bold text-center bg-green-900/40 border border-green-700/50 text-green-400">
               ✓ 已提交 — 请结束游戏回合以推进建设
             </div>
           ) : (
-            <button
-              disabled={ws.submittedThisTurn}
-              onClick={() => {
-                if (!allPassed) { onShowMsg('资源不足，无法缴纳', 'error'); return; }
-                const r = onSubmitResources();
-                onShowMsg(r.message, r.success ? 'success' : 'error');
-              }}
-              className={`w-full px-4 py-3 rounded-lg text-lg font-bold transition-colors ${
-                ws.submittedThisTurn
-                  ? 'bg-green-900/40 border border-green-700/50 text-green-400 cursor-not-allowed'
-                  : allPassed
-                  ? 'bg-cyan-600 hover:bg-cyan-500 text-white'
-                  : 'bg-slate-700 text-slate-500 cursor-not-allowed'
-              }`}
-            >
-              {ws.submittedThisTurn ? '✓ 已提交 — 请结束游戏回合以推进建设' : allPassed ? `提交资源 · 推进「${stage.name}」` : '资源不足，无法提交'}
-            </button>
+            <>
+              <button
+                disabled={ws.submittedThisTurn}
+                onClick={() => {
+                  if (!allPassed) { onShowMsg('资源不足，无法缴纳', 'error'); return; }
+                  setShowSubmitConfirm(true);
+                }}
+                className={`w-full px-4 py-3 rounded-lg text-lg font-bold transition-colors ${
+                  ws.submittedThisTurn
+                    ? 'bg-green-900/40 border border-green-700/50 text-green-400 cursor-not-allowed'
+                    : allPassed
+                    ? 'bg-cyan-600 hover:bg-cyan-500 text-white'
+                    : 'bg-slate-700 text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                {ws.submittedThisTurn ? '✓ 已提交 — 请结束游戏回合以推进建设' : allPassed ? `提交资源 · 推进「${stage.name}」` : '资源不足，无法提交'}
+              </button>
+              {showSubmitConfirm && !ws.submittedThisTurn && (
+                <div className="mt-3 rounded-lg border border-amber-700/50 bg-amber-900/10 p-3">
+                  <p className="text-sm font-bold text-amber-300 mb-2">
+                    确认缴纳本回合资源并推进「{stage.name}」1 回合？
+                  </p>
+                  <p className="text-xs text-slate-300 leading-relaxed mb-3">
+                    本次将扣除：{formatCost(stageCost)}{starItemRows.length > 0 ? ` + ${formatStarItemCost(starCost)}` : ''}
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => {
+                        const r = onSubmitResources();
+                        onShowMsg(r.message, r.success ? 'success' : 'error');
+                        setShowSubmitConfirm(false);
+                      }}
+                      className="flex-1 px-4 py-2 bg-amber-600 hover:bg-amber-500 rounded text-sm font-bold text-white transition-colors"
+                    >
+                      确认缴纳
+                    </button>
+                    <button
+                      onClick={() => setShowSubmitConfirm(false)}
+                      className="flex-1 px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded text-sm font-bold text-slate-200 transition-colors"
+                    >
+                      取消
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>

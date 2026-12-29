@@ -218,6 +218,8 @@ export interface WonderStageDef {
   oil: number;
   gold_ore: number;
   research: number;
+  /** 星工制品（M/SP）成本：与普通资源一样每回合交一份，整阶段合计 = 数量 × turns */
+  costStarItems?: StarItemCost;
 }
 
 export interface WonderDef {

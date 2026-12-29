@@ -1214,6 +1214,7 @@ function ColonyPanel(props: ColonyPanelProps) {
           shipStardust={ship.stardust}
           shipFood={ship.food}
           shipMaterials={ship.materials}
+          starIndustry={starIndustry}
           onSelectWonder={onSelectWonder}
           onSubmitResources={onSubmitWonderResources}
           onCompleteWonder={onCompleteWonder}

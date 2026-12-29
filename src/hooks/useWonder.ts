@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { getWonderDef, toStageCost } from '@/data/colony/wonders';
 import { firstMissing, payCost } from '@/lib/turn/resourceCost';
+import { deductStarItems, firstMissingStarItems } from '@/lib/starTech/inventory';
 import type { GameState } from '@/types/game';
 import type { WonderState } from '@/types/colony';
 import { pushGoldLog } from '@/lib/turn/goldLog';
@@ -74,22 +75,31 @@ export function useWonder(
         const stage = wonder.stages[ws.currentStage];
         if (!stage) { result = { success: false, message: '已是最终阶段' }; return prev; }
 
-        // 资源校验与扣减的唯一真值：toStageCost（把阶段的 11 个扁平字段摊平成 cost 对象）
+        // 普通资源校验与扣减的唯一真值：toStageCost（把阶段的 11 个扁平字段摊平成 cost 对象）
         // + lib/turn/resourceCost 的 firstMissing/payCost（科研点扣殖民地、其余扣母舰，与远征/考古同口径）。
+        // 星工制品独立走 stage.costStarItems + lib/starTech/inventory 的 firstMissingStarItems/deductStarItems。
         // 历史上这里是手写的 11 项检查 + 11 项扣减，且面板另写一套 → 两处文案与顺序都不同。
         const cost = toStageCost(stage);
         const missing = firstMissing(s, s.colony, cost);
         if (missing) { result = { success: false, message: missing }; return prev; }
+        // 星工制品与普通资源一样每回合交一份（最后阶段写 1 件/回合 = 整阶段 3 件）。
+        // 必须先与普通资源一起全量校验，任何一项不足都不能先扣掉另一项。
+        const starCost = stage.costStarItems;
+        const missingStar = firstMissingStarItems(prev.starIndustry, starCost ?? {});
+        if (missingStar) { result = { success: false, message: missingStar }; return prev; }
 
         payCost(s, s.colony, cost);
         if (cost.gold > 0) {
           pushGoldLog(s, prev.turn, -cost.gold, `奇观「${wonder.name}」${stage.name}`);
         }
+        const starIndustry = starCost
+          ? deductStarItems(prev.starIndustry, starCost)
+          : prev.starIndustry;
 
         s.colony = { ...s.colony, wonder: { ...ws, submittedThisTurn: true } };
         ships[0] = s;
         result = { success: true, message: `资源已缴纳！请结束回合以推进建设。` };
-        return { ...prev, ships };
+        return { ...prev, ships, starIndustry };
       },
     });
     return result;
