@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { MOTHERSHIP_TEMPLATES } from '@/data/gameData';
-import { Rocket, Shield, Zap, Crown, Star, Atom, Check } from 'lucide-react';
+import { ArrowRight, Atom, Check, Crown, Play, Rocket, Shield, Star, Zap } from 'lucide-react';
+import './ShipSelection.css';
 
 interface ShipSelectionProps {
   onSelect: (shipId: number) => void;
@@ -10,123 +11,174 @@ interface ShipSelectionProps {
 
 const shipIcons = [Rocket, Zap, Crown, Star, Atom, Shield];
 
-const shipColors = [
-  { border: 'border-red-500', bg: 'bg-red-500/10', icon: 'text-red-400', hover: 'hover:border-red-400' },
-  { border: 'border-purple-500', bg: 'bg-purple-500/10', icon: 'text-purple-400', hover: 'hover:border-purple-400' },
-  { border: 'border-yellow-500', bg: 'bg-yellow-500/10', icon: 'text-yellow-400', hover: 'hover:border-yellow-400' },
-  { border: 'border-green-500', bg: 'bg-green-500/10', icon: 'text-green-400', hover: 'hover:border-green-400' },
-  { border: 'border-blue-500', bg: 'bg-blue-500/10', icon: 'text-blue-400', hover: 'hover:border-blue-400' },
-  { border: 'border-orange-500', bg: 'bg-orange-500/10', icon: 'text-orange-400', hover: 'hover:border-orange-400' },
+/** 配色与定位标签只是开始界面的展示映射，顺序与 MOTHERSHIP_TEMPLATES / shipIcons 一一对应 */
+const shipThemes = [
+  { accent: '56 189 248', role: '资源运营' },
+  { accent: '167 139 250', role: '高速机动' },
+  { accent: '251 191 36', role: '金融资本' },
+  { accent: '52 211 153', role: '星际贸易' },
+  { accent: '129 140 248', role: '科研探索' },
+  { accent: '244 114 182', role: '事件掌控' },
 ];
+
+interface StarDot {
+  left: string;
+  top: string;
+  size: string;
+  opacity: number;
+  bright: boolean;
+}
+
+/** 固定种子的星点布局，让每次打开开始界面都一致（也不需在组件内反复生成随机数） */
+function buildStars(): StarDot[] {
+  let seed = 20261230;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const stars: StarDot[] = [];
+  for (let i = 0; i < 150; i++) {
+    const size = 0.8 + rand() * 1.8;
+    const left = `${(rand() * 100).toFixed(2)}%`;
+    const top = `${(rand() * 100).toFixed(2)}%`;
+    const opacity = Number((0.22 + rand() * 0.55).toFixed(2));
+    stars.push({ left, top, size: `${size.toFixed(2)}px`, opacity, bright: size > 2.05 });
+  }
+  return stars;
+}
+
+const STAR_FIELD = buildStars();
 
 export default function ShipSelection({ onSelect, onLoad, hasSave }: ShipSelectionProps) {
   const [selectedShipId, setSelectedShipId] = useState<number | null>(null);
-  const [error, setError] = useState('');
+  const selectedShip = selectedShipId === null
+    ? null
+    : MOTHERSHIP_TEMPLATES.find((ship) => ship.id === selectedShipId) ?? null;
 
   const handleStart = () => {
-    setError('');
-
-    if (selectedShipId === null) {
-      setError('请先选择一艘母舰');
-      return;
-    }
-
+    if (selectedShipId === null) return;
     onSelect(selectedShipId);
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-950 via-indigo-950 to-slate-950 text-slate-100 flex flex-col items-center justify-center px-3 py-8">
-      {/* 标题 */}
-      <div className="text-center mb-4 md:mb-8">
-        <h1 className="text-3xl md:text-5xl font-bold bg-gradient-to-r from-cyan-400 via-blue-400 to-purple-400 bg-clip-text text-transparent mb-2 md:mb-3">
-          航空生涯之旅
-        </h1>
-        <p className="text-slate-400 text-sm md:text-lg">选择你的舰队，开启星际金融征程</p>
+    <div className="ship-selection">
+      <div className="cosmos" aria-hidden="true">
+        <div className="nebula nebula-a" />
+        <div className="nebula nebula-b" />
+        <div className="nebula nebula-c" />
+        <div className="orbit orbit-1" />
+        <div className="orbit orbit-2" />
+        <div className="orbit orbit-3" />
+        <div id="stars">
+          {STAR_FIELD.map((star, index) => (
+            <span
+              key={index}
+              className={star.bright ? 'star bright' : 'star'}
+              style={{
+                left: star.left,
+                top: star.top,
+                width: star.size,
+                height: star.size,
+                opacity: star.opacity,
+              }}
+            />
+          ))}
+        </div>
+        <div className="shooting" />
+        <div className="grid-floor" />
       </div>
 
-      {/* 母舰选择 */}
-      <div className="w-full max-w-5xl mb-4 md:mb-8 px-3 md:px-0">
-        <p className="text-center text-sm text-slate-400 mb-3 md:mb-4">
-          选择一艘母舰 <span className="text-red-400">*</span>
-          {selectedShipId !== null && (
-            <span className="text-green-400 ml-2 flex items-center gap-1 inline-flex">
-              <Check size={14} />
-              已选择: {MOTHERSHIP_TEMPLATES.find(s => s.id === selectedShipId)?.name}
-            </span>
-          )}
-        </p>
+      <main className="shell">
+        <header className="hero">
+          <div className="eyebrow"><span className="spark">✦</span><span>星际金融远征</span></div>
+          <h1>航空生涯之旅</h1>
+          <p className="subtitle">选择你的母舰，开启星际金融征程</p>
+        </header>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 md:gap-4">
-          {MOTHERSHIP_TEMPLATES.map((ship, index) => {
-            const Icon = shipIcons[index];
-            const colors = shipColors[index];
-            const isSelected = selectedShipId === ship.id;
+        <section aria-label="选择起始母舰">
+          <div className="picker-head">
+            <div className="section-title"><span className="step">STEP 01</span><span>选择你的起始母舰</span></div>
+            <div className="helper">每艘母舰都拥有独特的专属技能</div>
+          </div>
 
-            return (
-              <button
-                key={ship.id}
-                onClick={() => { setSelectedShipId(ship.id); setError(''); }}
-className={`relative rounded-xl border-2 p-4 md:p-5 pr-20 md:pr-24 text-left transition-all duration-200 ${
-                  isSelected
-                    ? `${colors.border} ${colors.bg} shadow-lg scale-[1.01] md:scale-[1.02]`
-                    : `border-slate-700 bg-slate-900/60 ${colors.hover} hover:border-slate-500 hover:bg-slate-800/60`
-                }`}
-              >
-                {isSelected && (
-                  <div className={`absolute top-2 right-2 md:top-3 md:right-3 w-5 h-5 md:w-6 md:h-6 rounded-full ${colors.bg} ${colors.border} border-2 flex items-center justify-center z-10`}>
-                  <Check size={12} className={colors.icon} />
+          <div className="ship-grid">
+            {MOTHERSHIP_TEMPLATES.map((ship, index) => {
+              const Icon = shipIcons[index];
+              const theme = shipThemes[index];
+              const isSelected = selectedShipId === ship.id;
+
+              return (
+                <button
+                  key={ship.id}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => setSelectedShipId(ship.id)}
+                  className={`ship-card${isSelected ? ' is-selected' : ''}`}
+                  style={{ '--accent': theme.accent } as CSSProperties}
+                >
+                  <div className="card-top">
+                    <div className="ship-heading">
+                      <span className="icon-box"><Icon size={20} aria-hidden="true" /></span>
+                      <span className="name-wrap">
+                        <h3 className="ship-name">{ship.name}</h3>
+                        <span className="role">{theme.role}</span>
+                      </span>
+                    </div>
+                    <span className="ship-art">
+                      <img src={`/motherships/${ship.id}.png`} alt="" width={128} height={128} />
+                      <span className="sel-badge" aria-hidden="true"><Check size={13} strokeWidth={3.2} /></span>
+                    </span>
                   </div>
-                )}
-                <img
-                  src={`/motherships/${ship.id}.png`}
-                  alt={ship.name}
-                  onError={(e) => { (e.target as HTMLImageElement).style.display='none'; }}
-                  className="absolute top-3 right-3 md:top-4 md:right-4 w-12 h-12 md:w-14 md:h-14 rounded-lg object-cover border border-slate-700 bg-slate-800/80 p-0.5"
-                />
 
-                <div className="flex items-center gap-2 md:gap-3 mb-2 md:mb-3">
-                  <div className={`p-1.5 md:p-2 rounded-lg ${isSelected ? colors.bg : 'bg-slate-800'}`}>
-                    <Icon size={20} className={isSelected ? colors.icon : 'text-slate-400'} />
+                  <p className="ship-desc">{ship.description}</p>
+
+                  <div className="skill-box">
+                    <div className="skill-head">
+                      <span className="diamond" aria-hidden="true" />
+                      <span>专属技能</span>
+                      <span>·</span>
+                      <span className="skill-name">{ship.skill.name}</span>
+                    </div>
+                    <p className="skill-desc">{ship.skill.description}</p>
                   </div>
-                  <h3 className="text-lg md:text-xl font-bold text-slate-100">{ship.name}</h3>
-                </div>
-                <p className="text-xs md:text-sm text-slate-400 mb-2 md:mb-3">{ship.description}</p>
-                <div className="border-t border-slate-700 pt-2 md:pt-3">
-                  <p className={`text-xs font-semibold mb-0.5 md:mb-1 ${isSelected ? colors.icon : 'text-slate-500'}`}>
-                    {ship.skill.name}
-                  </p>
-                  <p className="text-[10px] md:text-xs text-slate-500">{ship.skill.description}</p>
-                </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        <footer className="action-dock">
+          <div className="action-status" aria-live="polite">
+            <span className={`status-dot${selectedShip ? '' : ' is-idle'}`} />
+            {selectedShip ? (
+              <>
+                <span>已选择 <strong>{selectedShip.name}</strong></span>
+                <span className="sep">/</span>
+                <span>{selectedShip.skill.name}</span>
+              </>
+            ) : (
+              <span>尚未选择母舰</span>
+            )}
+          </div>
+          <div className="actions">
+            <button
+              type="button"
+              className={`btn ${hasSave ? 'btn-ghost' : 'btn-primary'}`}
+              disabled={selectedShip === null}
+              onClick={handleStart}
+            >
+              <span>{selectedShip ? `以「${selectedShip.name}」启航` : '请先选择母舰'}</span>
+              <ArrowRight size={17} aria-hidden="true" />
+            </button>
+            {hasSave && (
+              <button type="button" className="btn btn-primary" onClick={onLoad}>
+                <Play size={17} aria-hidden="true" />
+                继续游戏
               </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* 错误提示 */}
-      {error && (
-        <div className="mb-4 bg-red-900/30 border border-red-700/50 rounded-lg px-4 py-2 text-red-400 text-sm">
-          {error}
-        </div>
-      )}
-
-      {/* 按钮 */}
-      <div className="flex flex-col sm:flex-row gap-3 md:gap-4 w-full max-w-md px-4 md:px-0">
-        <button
-          onClick={handleStart}
-          className="flex-1 px-6 md:px-10 py-3 md:py-3.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-bold rounded-lg transition-all duration-200 shadow-lg shadow-cyan-900/40 text-base md:text-lg"
-        >
-          开始新游戏
-        </button>
-        {hasSave && (
-          <button
-            onClick={onLoad}
-            className="flex-1 px-6 md:px-10 py-3 md:py-3.5 bg-slate-700 hover:bg-slate-600 text-slate-200 font-bold rounded-lg transition-all duration-200 border border-slate-600 text-base md:text-lg"
-          >
-            继续游戏
-          </button>
-        )}
-      </div>
+            )}
+          </div>
+        </footer>
+      </main>
     </div>
   );
 }
