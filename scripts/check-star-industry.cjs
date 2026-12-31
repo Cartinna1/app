@@ -4986,54 +4986,59 @@ const WORKBOOK = {
   'gameReducer：ENQUEUE_BUILD 扣 price.starItems；CANCEL_BUILD 用 addStarItems 退 refund.starItems（均不 mutate state.starIndustry）');
 
   // --------------------------------------------------------------------------
-  console.log('\n[25] 阶段4A · 战损补充（replenishPlan 星工预算投影 + REPLENISH_FLEET 实扣）');
+  console.log('\n[25] 阶段4A · 战损补充（quoteReplenish 星工预算投影 + REPLENISH_FLEET 实扣）');
   const s4FleetState = (lost, industry) => ({
     ...s4Dock({ industry: industry || s4Ind() }),
     fleets: [{ id: 'f-s4', name: '星工补充队', shipIds: [], lostShips: [...lost], defending: false }],
   });
-  const s4PlanBoth = REPL.replenishPlan(s4FleetState(['h5', 'h7'], s4Ind({ products: { SP06: 1, SP16: 1 } })), 'f-s4');
-  check(s4PlanBoth.ok && eq(s4PlanBoth.enqueue, ['h5', 'h7'])
-    && eq(s4PlanBoth.cost.starItems, { SP06: 1, SP16: 1 }) && s4PlanBoth.skipped.length === 0,
-  'replenishPlan（星工足量）：h5+h7 都排；cost.starItems 聚合 = SP06×1 + SP16×1');
+  const s4PicksBoth = [{ fromLost: 'h5', cardId: 'h5' }, { fromLost: 'h7', cardId: 'h7' }];
+  const s4PlanBoth = REPL.quoteReplenish(s4FleetState(['h5', 'h7'], s4Ind({ products: { SP06: 1, SP16: 1 } })), 'f-s4', s4PicksBoth);
+  check(s4PlanBoth.ok && eq(s4PlanBoth.orders.map((o) => o.cardId), ['h5', 'h7'])
+    && eq(s4PlanBoth.cost.starItems, { SP06: 1, SP16: 1 }) && s4PlanBoth.count === 2,
+  'quoteReplenish（星工足量）：玩家给两个空位选 h5+h7 → 两张单；cost.starItems 聚合 = SP06×1 + SP16×1');
   check(s4PlanBoth.ok && s4PlanBoth.cost.gold === SHIPYARD.buildCost('h5').gold + SHIPYARD.buildCost('h7').gold
     && s4PlanBoth.cost.alloy === SHIPYARD.buildCost('h5').alloy + SHIPYARD.buildCost('h7').alloy,
-  'replenishPlan：旧资源 cost 仍为两张 buildCost 之和（原造价不变）');
-  const s4PlanComp = REPL.replenishPlan(s4FleetState(['h5', 'h5'], s4Ind({ products: { SP06: 1 } })), 'f-s4');
-  check(s4PlanComp.ok && eq(s4PlanComp.enqueue, ['h5']) && s4PlanComp.skipped.length === 1
-    && s4PlanComp.skipped[0].reason.includes(INV.getStarRecipeName('SP06'))
-    && /一阶星工制品/.test(s4PlanComp.skipped[0].reason) && !s4PlanComp.skipped[0].reason.includes('SP06')
-    && /现有 0，需要 1/.test(s4PlanComp.skipped[0].reason)
-    && eq(s4PlanComp.cost.starItems, { SP06: 1 }),
-  'replenishPlan 星工预算投影：SP06=1 只能排第一艘 h5；第二艘 skipped 原因 SP06（现有 0，需要 1）');
-  const s4PlanPartial = REPL.replenishPlan(s4FleetState(['h5', 'h7'], s4Ind({ products: { SP06: 1, SP16: 0 } })), 'f-s4');
-  check(s4PlanPartial.ok && eq(s4PlanPartial.enqueue, ['h5']) && s4PlanPartial.skipped.length === 1
-    && s4PlanPartial.skipped[0].reason.includes(INV.getStarRecipeName('SP16'))
-    && /二阶星工制品/.test(s4PlanPartial.skipped[0].reason) && !s4PlanPartial.skipped[0].reason.includes('SP16')
-    && eq(s4PlanPartial.cost.starItems, { SP06: 1 }),
-  'replenishPlan 尽力补：SP06 足、SP16 缺 → 只排 h5；h7 进 skipped 并给 SP16 缺料原因');
-  const s4PlanAgg = REPL.replenishPlan(s4FleetState(['h5', 'g4', 'h5'], s4Ind({ products: { SP06: 2, SP01: 1 } })), 'f-s4');
-  check(s4PlanAgg.ok && eq(s4PlanAgg.enqueue, ['h5', 'g4', 'h5'])
-    && eq(s4PlanAgg.cost.starItems, { SP06: 2, SP01: 1 }) && s4PlanAgg.skipped.length === 0,
-  'replenishPlan 多艘聚合：h5+g4+h5 → starItems SP06×2 + SP01×1（同型累计不串）');
-  const s4PlanNone = REPL.replenishPlan(s4FleetState(['h7'], s4Ind()), 'f-s4');
+  'quoteReplenish：旧资源 cost 仍为两张 buildCost 之和（原造价不变）');
+  const s4CompBase = s4FleetState(['h5', 'h5'], s4Ind({ products: { SP06: 1 } }));
+  const s4PlanCompOne = REPL.quoteReplenish(s4CompBase, 'f-s4', [{ fromLost: 'h5', cardId: 'h5' }]);
+  const s4PlanComp = REPL.quoteReplenish(s4CompBase, 'f-s4', [
+    { fromLost: 'h5', cardId: 'h5' }, { fromLost: 'h5', cardId: 'h5' },
+  ]);
+  check(s4PlanCompOne.ok && !s4PlanComp.ok
+    && (s4PlanComp.reason || '').includes(INV.getStarRecipeName('SP06'))
+    && /一阶星工制品/.test(s4PlanComp.reason || '') && !(s4PlanComp.reason || '').includes('SP06')
+    && /现有 0，需要 1/.test(s4PlanComp.reason || ''),
+  'quoteReplenish 星工预算投影：SP06=1 时单艘 h5 可下；同时挂两艘 → 第二艘缺料拒绝（不再“尽力自动跳”）');
+  const s4PlanPartialOne = REPL.quoteReplenish(s4FleetState(['h5', 'h7'], s4Ind({ products: { SP06: 1, SP16: 0 } })), 'f-s4', [{ fromLost: 'h5', cardId: 'h5' }]);
+  const s4PlanPartial = REPL.quoteReplenish(s4FleetState(['h5', 'h7'], s4Ind({ products: { SP06: 1, SP16: 0 } })), 'f-s4', s4PicksBoth);
+  check(s4PlanPartialOne.ok && !s4PlanPartial.ok
+    && (s4PlanPartial.reason || '').includes(INV.getStarRecipeName('SP16'))
+    && /二阶星工制品/.test(s4PlanPartial.reason || '') && !(s4PlanPartial.reason || '').includes('SP16'),
+  'quoteReplenish 多选预算：SP06 足、SP16 缺 → 同时选 h5+h7 整单拒绝；只选 h5 可下');
+  const s4PicksAgg = [{ fromLost: 'h5', cardId: 'h5' }, { fromLost: 'g4', cardId: 'g4' }, { fromLost: 'h5', cardId: 'h5' }];
+  const s4PlanAgg = REPL.quoteReplenish(s4FleetState(['h5', 'g4', 'h5'], s4Ind({ products: { SP06: 2, SP01: 1 } })), 'f-s4', s4PicksAgg);
+  check(s4PlanAgg.ok && eq(s4PlanAgg.orders.map((o) => o.cardId), ['h5', 'g4', 'h5'])
+    && eq(s4PlanAgg.cost.starItems, { SP06: 2, SP01: 1 }) && s4PlanAgg.count === 3,
+  'quoteReplenish 多艘聚合：h5+g4+h5 → starItems SP06×2 + SP01×1（同型累计不串）');
+  const s4PlanNone = REPL.quoteReplenish(s4FleetState(['h7'], s4Ind()), 'f-s4', [{ fromLost: 'h7', cardId: 'h7' }]);
   check(!s4PlanNone.ok && /星工库存不足/.test(s4PlanNone.reason || '')
     && (s4PlanNone.reason || '').includes(INV.getStarRecipeName('SP16'))
     && /二阶星工制品/.test(s4PlanNone.reason || '') && !(s4PlanNone.reason || '').includes('SP16'),
-  'replenishPlan 星工全缺：ok:false，reason 为星工缺料原因（含物品名与二阶星工制品，不含编号）', s4PlanNone.ok ? 'ok' : s4PlanNone.reason);
+  'quoteReplenish 星工全缺：ok:false，reason 为星工缺料原因（含物品名与二阶星工制品，不含编号）', s4PlanNone.ok ? 'ok' : s4PlanNone.reason);
   const s4ReplBase = s4FleetState(['h5', 'h7'], s4Ind({ products: { SP06: 1, SP16: 1 } }));
-  const s4ReplPlan = REPL.replenishPlan(s4ReplBase, 'f-s4');
-  const s4ReplAfter = REDUCER.gameReducer(s4ReplBase, { type: 'REPLENISH_FLEET', fleetId: 'f-s4' });
+  const s4ReplPlan = REPL.quoteReplenish(s4ReplBase, 'f-s4', s4PicksBoth);
+  const s4ReplAfter = REDUCER.gameReducer(s4ReplBase, { type: 'REPLENISH_FLEET', fleetId: 'f-s4', picks: s4PicksBoth });
   check(s4ReplAfter.starIndustry.products.SP06 === 0 && s4ReplAfter.starIndustry.products.SP16 === 0
     && s4ReplBase.starIndustry.products.SP06 === 1 && s4ReplBase.starIndustry.products.SP16 === 1,
-  'REPLENISH_FLEET 成功：按 plan.cost.starItems 聚合扣 SP06×1+SP16×1（入参不变）');
+  'REPLENISH_FLEET 成功：按 quote.cost.starItems 聚合扣 SP06×1+SP16×1（入参不变）');
   check(s4ReplAfter.buildQueue.length === 2
     && eq(s4ReplAfter.buildQueue[0].cost.starItems, { SP06: 1 })
     && eq(s4ReplAfter.buildQueue[1].cost.starItems, { SP16: 1 })
     && s4ReplAfter.ships[0].gold === s4ReplBase.ships[0].gold - s4ReplPlan.cost.gold
     && s4ReplAfter.fleets[0].lostShips.length === 0,
-  'REPLENISH_FLEET：两项队列分别记 cost.starItems（h5→SP06 / h7→SP16）；金币按 plan 汇总扣一次；lostShips 清空');
+  'REPLENISH_FLEET：两项队列分别记 cost.starItems（h5→SP06 / h7→SP16）；金币按 quote 汇总扣一次；lostShips 清空');
   const s4ReplPoor = s4FleetState(['h5', 'h7'], s4Ind());
-  const s4ReplPoorAfter = REDUCER.gameReducer(s4ReplPoor, { type: 'REPLENISH_FLEET', fleetId: 'f-s4' });
+  const s4ReplPoorAfter = REDUCER.gameReducer(s4ReplPoor, { type: 'REPLENISH_FLEET', fleetId: 'f-s4', picks: s4PicksBoth });
   check(s4ReplPoorAfter.buildQueue.length === 0
     && s4ReplPoorAfter.ships[0].gold === s4ReplPoor.ships[0].gold
     && s4ReplPoorAfter.ships[0].alloy === s4ReplPoor.ships[0].alloy
@@ -5043,8 +5048,8 @@ const WORKBOOK = {
   'REPLENISH_FLEET 星工不足：不扣金币/合金/星工、不入队、lostShips 不丢，只写拒绝事件');
   check(/const missingStar = firstMissingStarItems\(projectedStar, itemCost\.starItems\);/.test(readSrc('src/lib/battle/replenish.ts'))
     && /projectedStar = deductStarItems\(projectedStar, itemCost\.starItems\);/.test(readSrc('src/lib/battle/replenish.ts'))
-    && /const starIndustry = deductStarItems\(state\.starIndustry, plan\.cost\.starItems\);/.test(readSrc('src/hooks/gameReducer.ts')),
-  '补舰预算：replenishPlan 用 projectedStar（纯函数投影，不 mutate state）；REPLENISH_FLEET 按 plan.cost.starItems 实扣一次');
+    && /const starIndustry = deductStarItems\(state\.starIndustry, quote\.cost\.starItems\);/.test(readSrc('src/hooks/gameReducer.ts')),
+  '补舰预算：quoteReplenish 用 projectedStar（纯函数投影，不 mutate state）；REPLENISH_FLEET 按 quote.cost.starItems 实扣一次');
 
   // ==========================================================================
   // 阶段 4B（M4B）：星工行情 / 星工出口 / 总资产计星工库存

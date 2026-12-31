@@ -87,14 +87,19 @@ export interface FleetRow {
   defending: boolean;
   /** 该队已编入总数 */
   total: number;
-  /** **待补充的战损艘数**（= `fleet.lostShips` 的长度；0 = 没有战损）。
+  /** **尚未补位的战损空位数**（= `fleet.lostShips` 的长度；0 = 没有战损）。
    *  ⚠ 只给 UI 决定"要不要显示战损那行灰字 / 补充被拒原因"，**判定仍只走
-   *    `lib/battle/replenish.replenishPlan`**（本文件不 import 它，避免与 hangar 的
-   *    `isFleetOnExpedition` 形成循环依赖）。 */
+   *    `lib/battle/replenish.replenishGate` / `quoteReplenish`**（本文件不 import 它们，
+   *    避免与 hangar 的 `isFleetOnExpedition` 形成循环依赖）。 */
   lostShips: number;
   /** 上限（BATTLE_TUNING.fleetSize） */
   capacity: number;
+  /** 还能再编入几艘：**已扣掉该队全部在途补给的预留舰位**（= capacity − committed） */
   capacityLeft: number;
+  /** 已占舰位 = 已编入 + 该队在途补给（buildQueue 补单 + reinforcements） */
+  committed: number;
+  /** 该队已经造好/在造、尚未到货的补位数（已从 committed 中预留） */
+  inflight: number;
   /** 是否正在出征（= expedition.fleetId === 该队 id） */
   onExpedition: boolean;
   /** 是否被开采占用（驻守矿点 / 占点在途 / 清剿在途；唯一判据 = mining.findMiningAssignment） */
@@ -195,6 +200,18 @@ export function isFleetOnExpedition(state: GameState, fleetId: string): boolean 
   return state.expedition !== null && state.expedition.fleetId === fleetId;
 }
 
+/** 该队已经预订的舰位 = 已编入 + 在途补给（船坞中的补单 + 已造好未交付的补给）。
+ *  **所有容量判断的唯一口径**：`canAddShip`、机库"还能再编"、补充选位都用它。
+ *  ⚠ 只用于有 `replenishFor` 的订单：普通造舰订单不是给某支队的，不能算进来。 */
+export function fleetCommittedCount(state: GameState, fleetId: string): number {
+  const fleet = state.fleets.find((f) => f.id === fleetId);
+  if (!fleet) return 0;
+  let n = fleet.shipIds.length;
+  for (const item of state.buildQueue || []) if (item.replenishFor === fleetId) n++;
+  for (const r of state.reinforcements || []) if (r.fleetId === fleetId) n += r.cardIds.length;
+  return n;
+}
+
 /** 某卡在卡库里还能编入几份（= 持有 − 已编入，负数按 0 处理） */
 function availableOf(state: GameState, cardId: ShipCardId): number {
   const left = countInCardLibrary(state.cardLibrary, cardId) - countInFleets(state.fleets, cardId);
@@ -269,7 +286,9 @@ export function fleetRows(state: GameState): FleetRow[] {
   return state.fleets.map((f) => {
     // 编制上限的唯一来源：data/battle/tuning.ts 的 fleetSize
     const total = f.shipIds.length;
-    const capacityLeft = BATTLE_TUNING.fleetSize - total;
+    // 在途补给已经预订了舰位：剩余可编数 = 上限 − 已编入 − 在途补给
+    const committed = fleetCommittedCount(state, f.id);
+    const capacityLeft = BATTLE_TUNING.fleetSize - committed;
     const order: ShipCardId[] = [];
     const counts = new Map<ShipCardId, number>();
     for (const id of f.shipIds) {
@@ -292,6 +311,8 @@ export function fleetRows(state: GameState): FleetRow[] {
       lostShips: (f.lostShips || []).length,
       capacity: BATTLE_TUNING.fleetSize,
       capacityLeft: capacityLeft > 0 ? capacityLeft : 0,
+      committed,
+      inflight: Math.max(0, committed - total),
       onExpedition,
       onMining: !!mining,
       miningLabel: mining ? miningAssignmentLabel(mining.kind) : '',
@@ -321,7 +342,16 @@ export function canAddShip(state: GameState, fleetId: string, cardId: ShipCardId
   if (isFleetOnExpedition(state, fleetId)) return { ok: false, reason: R_EXPEDITION };
   const busy = miningBusy(state, fleetId);
   if (busy) return busy;
-  if (fleet.shipIds.length >= BATTLE_TUNING.fleetSize) return { ok: false, reason: R_FULL(BATTLE_TUNING.fleetSize) };
+  const committed = fleetCommittedCount(state, fleetId);
+  if (committed >= BATTLE_TUNING.fleetSize) {
+    const inflight = committed - fleet.shipIds.length;
+    return {
+      ok: false,
+      reason: inflight > 0
+        ? `这支队已占用 ${committed}/${BATTLE_TUNING.fleetSize} 个舰位：其中 ${inflight} 个被在途补给预留`
+        : R_FULL(BATTLE_TUNING.fleetSize),
+    };
+  }
   const left = availableOf(state, cardId);
   if (left <= 0) return { ok: false, reason: R_NONE_LEFT };
   if (left < AVAILABILITY_NOTE_MARGIN) return { ok: true, reason: R_PARTIAL(left) };

@@ -1,7 +1,8 @@
 // ============================================================================
 // 舰队战损补充（存档 v11）—— 纯函数层
-//   · `replenishPlan`：**下单预检**。UI 的「补充」按钮可用性、reducer 的 REPLENISH_FLEET
-//     守卫**都只读它**（同 AGENTS 第三节：同一判定只许存在一份）。
+//   · `replenishGate` / `replenishView`：**能不能打开补位清单 / 清单里有什么**。
+//   · `quoteReplenish`：**玩家选好的补位方案能不能执行**。UI 的确认、reducer 的
+//     REPLENISH_FLEET 守卫**都只读它**（同 AGENTS 第三节：同一判定只许存在一份）。
 //   · `attributeLosses`：把一场战斗的永久损失**精确归队**（多队合并池按"该队贡献的该型份数"
 //     做**最大余数法**分摊 —— 同一型的舰可互换，每型总数守恒、只落到真有该型的舰队）。
 //   · `deliverCompletedBuild`：补单完工的投递（立即入队 / 矿点运输 travel / 跃迁待命 hold）。
@@ -13,19 +14,20 @@
 // ============================================================================
 
 import type { GameState, Reinforcement } from '@/types/game';
-import type { BattleFleet, BattleFleetContribution, ShipCardDef, ShipCardId } from '@/types/battle';
+import type { BattleFleet, BattleFleetContribution, ReplenishPick, ShipCardId } from '@/types/battle';
 import type { StarIndustryState, StarItemCost, StarRecipeId } from '@/types/starTech';
-import type { BuildQueueItem } from './shipyard';
+import type { BuildQueueItem, ShipyardCardRow } from './shipyard';
 import { BATTLE_TUNING } from '@/data/battle/tuning';
 import { EVENT_LOG_LIMIT } from '@/data/gameData';
 import { createUid } from '@/lib/id';
 import { getCardDef } from './cardIndex';
-import { isFleetOnExpedition } from './hangar';
+import { fleetCommittedCount, isFleetOnExpedition } from './hangar';
 import {
   buildCost,
-  dockLevel,
   isBuildableCard,
   lockGate,
+  cardArtSrc,
+  shipyardView,
 } from './shipyard';
 import { findMiningAssignment } from '@/lib/mining/miningTurn';
 import { colonyNodeId } from './expedition';
@@ -34,15 +36,9 @@ import { getBlockedNodeIds } from '@/lib/galaxy/access';
 import { firstMissing, flattenCost, payCost } from '@/lib/turn/resourceCost';
 import { deductStarItems, firstMissingStarItems } from '@/lib/starTech/inventory';
 
-// ---------------- 下单预检 ----------------
+// ---------------- 可补性 / 自选补位 ----------------
 
-/** 被跳过的一张战损 + 原因（中文，UI 直接渲染） */
-export interface ReplenishSkip {
-  cardId: ShipCardId;
-  reason: string;
-}
-
-/** 一次补充的实付成本（= 已入队那几张的造价之和；UI 可拿去显示） */
+/** 一次补充的实付成本（= 玩家选定的几张补位单的造价之和；UI 可拿去显示） */
 export interface ReplenishCost {
   gold: number;
   alloy: number;
@@ -50,15 +46,6 @@ export interface ReplenishCost {
   /** 星工实物（M/SP，固定整件；已入队那几张的聚合） */
   starItems: StarItemCost;
 }
-
-/**
- * 「补充」按钮 / REPLENISH_FLEET 的唯一判定结果。
- *  `ok: false` = 一条都不能补（原因写在 `reason`）；`ok: true` = 至少有一张能补，
- *  补不了的逐张列在 `skipped`（用户 2026-12 裁定：**尽力补**，不是整单拒绝）。
- */
-export type ReplenishPlan =
-  | { ok: true; enqueue: ShipCardId[]; skipped: ReplenishSkip[]; cost: ReplenishCost }
-  | { ok: false; reason: string };
 
 /** 该舰队现在是不是"正在开战"（有战斗且它是参战来源之一）。
  *  多队合并池（殖民地防守）用 `fleetContributions` 精确判断；没有归属信息的老战斗对象
@@ -71,15 +58,6 @@ export function isFleetFighting(state: GameState, fleetId: string): boolean {
   if (state.expedition && state.expedition.fleetId === fleetId) return true;
   if (findMiningAssignment(state, fleetId)) return true;
   return state.fleets.some((f) => f.id === fleetId && f.defending);
-}
-
-/** 该队"在途补给"艘数（队列里给它的补单项 + 已造好还没交到手里的 `reinforcements`）。
- *  容量判定要**一起扣掉**这两类，否则连续两次补充会把舰队塞过 30 艘。 */
-function inflightReplenishCount(state: GameState, fleetId: string): number {
-  let n = 0;
-  for (const item of state.buildQueue) if (item.replenishFor === fleetId) n++;
-  for (const r of state.reinforcements) if (r.fleetId === fleetId) n += r.cardIds.length;
-  return n;
 }
 
 function addCost(
@@ -98,99 +76,172 @@ function addCost(
   }
 }
 
-/**
- * 舰队战损补充的**下单预检**（纯函数、不扣任何东西）。
- *
- * 拒绝（`ok:false` + 中文原因）：没有战损 / 正在开战 / 出征航路上 / 矿点在途（占点·清剿）/
- *   没有殖民地或船坞（复用 `lockGate` 的原因）/ 编制已满。
- * 尽力补（`ok:true`）：逐张按 `lostShips` 顺序，能造且买得起就进 `enqueue`；
- *   缴获的敌方战舰、未解锁（船坞等级/科技/入驻）、资源不足 → 逐个进 `skipped` 并给原因。
- *   全部被跳过时退回 `ok:false`（原因 = 首条跳过原因）。
- * 容量：`enqueue` 夹到 `30 − 现有 shipIds − 在途补给`（上限唯一真值 = BATTLE_TUNING.fleetSize）。
- */
-export function replenishPlan(state: GameState, fleetId: string): ReplenishPlan {
+/** 「补充」按钮能不能打开自选清单（唯一前置判定）。
+ *  这里只管**能不能进入流程**；选什么舰、能不能造得起由 `quoteReplenish` 按玩家选择再判。
+ *  与旧 `replenishPlan` 不同：不再看战损卡的型号，也不再因「缴获舰不能建造」挡住入口。 */
+export function replenishGate(state: GameState, fleetId: string): { ok: boolean; reason?: string } {
   const fleet = state.fleets.find((f) => f.id === fleetId);
   if (!fleet) return { ok: false, reason: '找不到这支队（可能已被删除）' };
-  const lost = fleet.lostShips || [];
-  if (lost.length === 0) return { ok: false, reason: '这支队没有战损' };
+  if ((fleet.lostShips || []).length === 0) return { ok: false, reason: '这支队没有战损' };
   if (isFleetFighting(state, fleetId)) return { ok: false, reason: '正在开战，打完才能补充' };
   if (isFleetOnExpedition(state, fleetId)) return { ok: false, reason: '出征航路上不能补充' };
   const assignment = findMiningAssignment(state, fleetId);
   if (assignment && assignment.kind === 'deploy') return { ok: false, reason: '正在前往矿点，抵达后才能补充' };
   if (assignment && assignment.kind === 'rescue') return { ok: false, reason: '正在清剿航路上，抵达后才能补充' };
+  if (!state.ships[0]) return { ok: false, reason: '没有母舰，无法补充' };
+  if (BATTLE_TUNING.fleetSize - fleetCommittedCount(state, fleetId) <= 0) {
+    return { ok: false, reason: '这支队满编了，先拆一艘再补' };
+  }
+  return { ok: true };
+}
+
+/** 补位清单里的一条**战损提醒**（只是提醒：不限制玩家补什么卡）。 */
+export interface ReplenishSlot {
+  /** 清单里的稳定 key；同型号多艘战损按出现次序区分 */
+  key: string;
+  /** 原损失舰（用于显示名字 / 小图） */
+  lostCardId: ShipCardId;
+  name: string;
+  artSrc: string;
+}
+
+/** 机库「补充」自选清单的整份渲染模型（只读、无副作用）。 */
+export interface ReplenishView {
+  ok: boolean;
+  /** 不能打开时给玩家的原因（唯一文案源：replenishGate / 舰队/状态校验） */
+  reason?: string;
+  fleetId: string;
+  fleetName: string;
+  /** 实际已编入的艘数（不含在途） */
+  total: number;
+  /** 已下单、尚未到货的补给艘数（船坞补单 + 已造好未交付） */
+  inflight: number;
+  /** 已占舰位 = total + inflight（容量上限扣它，不扣未下单的 lostShips） */
+  committed: number;
+  capacityLeft: number;
+  fleetSize: number;
+  /** 待补位空位 = lostShips 每一条一个（含缴获舰损失） */
+  slots: ReplenishSlot[];
+  /** 可选的可建造舰（已解锁、按 compareCardOrder 排；能不能造得起看各行的 ok/reason） */
+  candidates: ShipyardCardRow[];
+  /** 未解锁的舰有几型（不静默隐藏；去船坞页看解锁条件） */
+  lockedCount: number;
+  lockHint: string | null;
+  /** 驻守矿点时：造好后运到矿点的真实回合（其它状态为 null，造好直接入队 / 待命） */
+  garrisonTravelTurns: number | null;
+}
+
+export function replenishView(state: GameState, fleetId: string): ReplenishView {
+  const fleet = state.fleets.find((f) => f.id === fleetId);
+  const gate = replenishGate(state, fleetId);
+  const yard = shipyardView(state);
+  const committed = fleet ? fleetCommittedCount(state, fleetId) : 0;
+  const total = fleet ? fleet.shipIds.length : 0;
+  const assignment = fleet ? findMiningAssignment(state, fleetId) : null;
+  const slots: ReplenishSlot[] = fleet
+    ? (fleet.lostShips || []).map((lostCardId, i) => {
+        const def = getCardDef(lostCardId);
+        return {
+          key: `${i}:${lostCardId}`,
+          lostCardId,
+          name: def ? def.name : lostCardId,
+          artSrc: cardArtSrc(lostCardId),
+        };
+      })
+    : [];
+  return {
+    ok: gate.ok,
+    reason: gate.reason,
+    fleetId,
+    fleetName: fleet ? fleet.name : '',
+    total,
+    inflight: Math.max(0, committed - total),
+    committed,
+    capacityLeft: Math.max(0, BATTLE_TUNING.fleetSize - committed),
+    fleetSize: BATTLE_TUNING.fleetSize,
+    slots,
+    candidates: yard.unlockedCards,
+    lockedCount: yard.locked.total,
+    lockHint: yard.lockHint,
+    garrisonTravelTurns: assignment && assignment.kind === 'garrison'
+      ? miningTravelTurns(state, assignment.nodeId)
+      : null,
+  };
+}
+
+/** 玩家为某个空位选的舰：`fromLost` = 被核销的原损失提醒，`cardId` = 要建造的舰。 */
+export interface ReplenishOrder {
+  fromLost: ShipCardId;
+  cardId: ShipCardId;
+}
+
+export type ReplenishQuote =
+  | { ok: true; count: number; orders: ReplenishOrder[]; cost: ReplenishCost }
+  | { ok: false; reason: string };
+
+/**
+ * 把玩家选好的自选方案换算成**确定能执行的订单**（纯函数、不扣任何东西）。
+ * 允许只补一部分空位；每张 `pick.fromLost` 必须对应当前 lostShips 里一条尚未被别的 pick 占用的记录。
+ * 所有选择共用同一份资源预算与舰位容量（一次投影依次扣，不允许逐张按满资源重复算）。
+ */
+export function quoteReplenish(
+  state: GameState,
+  fleetId: string,
+  picks: readonly ReplenishPick[],
+): ReplenishQuote {
+  const fleet = state.fleets.find((f) => f.id === fleetId);
+  if (!fleet) return { ok: false, reason: '找不到这支队（可能已被删除）' };
+  const gate = replenishGate(state, fleetId);
+  if (!gate.ok) return { ok: false, reason: gate.reason || '现在不能补充' };
+  if (!picks || picks.length === 0) return { ok: false, reason: '还没有选择要补的舰船' };
+
+  const lost = fleet.lostShips || [];
+  const need = new Map<ShipCardId, number>();
+  for (const p of picks) need.set(p.fromLost, (need.get(p.fromLost) || 0) + 1);
+  for (const [lostId, n] of need) {
+    const have = lost.reduce((sum, id) => sum + (id === lostId ? 1 : 0), 0);
+    if (have < n) {
+      return { ok: false, reason: '这个补位空位已经处理过了，请重新打开补充清单' };
+    }
+  }
+
+  const capacity = BATTLE_TUNING.fleetSize - fleetCommittedCount(state, fleetId);
+  if (picks.length > capacity) {
+    return {
+      ok: false,
+      reason: capacity <= 0
+        ? '这支队满编了，先拆一艘再补'
+        : `舰位只剩 ${capacity} 个，先少选 ${picks.length - capacity} 艘`,
+    };
+  }
 
   const ship = state.ships[0];
   if (!ship) return { ok: false, reason: '没有母舰，无法补充' };
-  const colony = ship.colony;
-
-  // 船坞门：只对"可建造"的战损卡要求船坞（缴获的敌舰不需要船坞，走逐张跳过）。
-  // 原因复用 lockGate（唯一真值）——没殖民地 / 没船坞/等级/科技都在它那里有中文话术。
-  const buildableLost: ShipCardDef[] = [];
-  for (const id of lost) {
-    const card = getCardDef(id);
-    if (card && isBuildableCard(card)) buildableLost.push(card);
-  }
-  if (buildableLost.length > 0 && dockLevel(state) === 0) {
-    const gate = lockGate(state, buildableLost[0].id);
-    return { ok: false, reason: gate.reason || '还没有船坞，无法补充战损' };
-  }
-
-  // 容量：30 − 现有 − 在途（队列补单 + 已造好未交付）
-  const capacity = Math.max(
-    0,
-    BATTLE_TUNING.fleetSize - fleet.shipIds.length - inflightReplenishCount(state, fleetId),
-  );
-  if (capacity === 0) return { ok: false, reason: '这支队满编了，先拆一艘再补' };
-
-  const enqueue: ShipCardId[] = [];
-  const skipped: ReplenishSkip[] = [];
   const cost: ReplenishCost = { gold: 0, alloy: 0, materials: {}, starItems: {} };
-  // 资源"预算"投影：已排进去的那几艘先从预算是扣掉，后面的卡才不会被重复算成买得起。
-  // 用的是 resourceCost 的现有扣减/校验（不在本文件另写一份扣费）。
   const projected = { ...ship, materials: { ...(ship.materials || {}) } };
-  // 星工实物预算投影：deductStarItems 是纯函数（返回新对象），不改 state.starIndustry。
-  // 已排进去的星工件先扣掉，后面同型船才不会重复把同一件制品算成两艘都买得起。
   let projectedStar: StarIndustryState = state.starIndustry;
+  const orders: ReplenishOrder[] = [];
 
-  for (const cardId of lost) {
-    if (enqueue.length >= capacity) break;   // 剩下的留在 lostShips 里，下次再补
-    const card = getCardDef(cardId);
-    if (!card) { skipped.push({ cardId, reason: '数据里找不到这张卡' }); continue; }
-    if (!isBuildableCard(card)) {
-      skipped.push({ cardId, reason: '这是缴获的敌方战舰，无法建造' });
-      continue;
-    }
-    const gate = lockGate(state, cardId);
-    if (!gate.unlocked) {
-      skipped.push({ cardId, reason: '需要更高等级船坞或相应科技' });
-      continue;
-    }
+  for (const pick of picks) {
+    const card = getCardDef(pick.cardId);
+    if (!card) return { ok: false, reason: '数据里找不到选择的战舰' };
+    if (!isBuildableCard(card)) return { ok: false, reason: '该舰无法建造，只能选择可建造舰船' };
+    const gate = lockGate(state, pick.cardId);
+    if (!gate.unlocked) return { ok: false, reason: gate.reason || '这艘舰还没有解锁' };
     if (!gate.staffed) {
-      // 船坞建了但没人入驻：原因复用 dockStaffGate（「一级船坞还没有入驻人口（需要 2 人）…」）
-      skipped.push({ cardId, reason: gate.staffReason || '船坞没有入驻人口，无法开工' });
-      continue;
+      return { ok: false, reason: gate.staffReason || '船坞没有入驻人口，无法开工' };
     }
-    const itemCost = buildCost(cardId, colony);
+    const itemCost = buildCost(pick.cardId, ship.colony);
     const missing = firstMissing(projected, undefined, flattenCost(itemCost));
-    if (missing) {
-      skipped.push({ cardId, reason: missing });
-      continue;
-    }
+    if (missing) return { ok: false, reason: missing };
     const missingStar = firstMissingStarItems(projectedStar, itemCost.starItems);
-    if (missingStar) {
-      skipped.push({ cardId, reason: missingStar });
-      continue;
-    }
+    if (missingStar) return { ok: false, reason: missingStar };
     payCost(projected, undefined, flattenCost(itemCost));
     projectedStar = deductStarItems(projectedStar, itemCost.starItems);
-    enqueue.push(cardId);
     addCost(cost, itemCost);
+    orders.push({ fromLost: pick.fromLost, cardId: pick.cardId });
   }
-
-  if (enqueue.length === 0) {
-    return { ok: false, reason: skipped.length > 0 ? skipped[0].reason : '这支队没有可补充的战舰' };
-  }
-  return { ok: true, enqueue, skipped, cost };
+  return { ok: true, count: orders.length, orders, cost };
 }
 
 // ---------------- 战损精确归队 ----------------
@@ -490,7 +541,9 @@ export function tickReinforcements(state: GameState): GameState {
   };
 }
 
-/** 取消 / 拆坞作废补单项：把这张卡**退回该队 `lostShips`**（舰队还在才退；不在就没地方退）。
+/** 取消 / 拆坞作废补单项：把**原损失提醒**退回该队 `lostShips`（舰队还在才退；不在就没地方退）。
+ *  ⚠ 调用方必须传 `item.replenishFrom ?? item.cardId`（旧订单没有 replenishFrom 才回退 cardId）；
+ *    不能传玩家自选的 `item.cardId` —— 否则会把「选择补的舰」冒名成原战损提醒。
  *  返回新数组；没命中目标舰队时原样返回同一个数组（避免无意义的新引用）。 */
 export function restoreLostShips(
   fleets: BattleFleet[],
@@ -508,7 +561,7 @@ export function restoreLostShips(
 }
 
 /** 机库里每支舰队那一行灰字（有才显示，空串 = 不渲染）：
- *  `战损 3 艘待补充 · 补给建造中 1 艘（最快还需 2 回合） · 补充排队中 1 艘 ·
+ *  `战损 3 艘待补位 · 补给建造中 1 艘（最快还需 2 回合） · 补充排队中 1 艘 ·
  *   造好后还需跃迁 3 回合运往矿点 · 补给在途 2 回合 · 补给待命（等舰队停下）`。
  *  ⚠ 补单队列必须计入：`REPLENISH_FLEET` 一入队就把卡从 `lostShips` 移走，若不看
  *    `buildQueue.replenishFor === fleetId`，从点下补充到造好前整行会空着（玩家以为没发生）。
@@ -518,7 +571,7 @@ export function fleetReplenishNote(state: GameState, fleetId: string): string {
   if (!fleet) return '';
   const parts: string[] = [];
   const lost = (fleet.lostShips || []).length;
-  if (lost > 0) parts.push(`战损 ${lost} 艘待补充`);
+  if (lost > 0) parts.push(`战损 ${lost} 艘待补位`);
   const queuedForFleet = state.buildQueue.filter((item) => item.replenishFor === fleetId);
   const building = queuedForFleet.filter((item) => item.active);
   const waiting = queuedForFleet.filter((item) => !item.active);

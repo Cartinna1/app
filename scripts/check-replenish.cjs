@@ -1,19 +1,17 @@
 'use strict';
 /* ============================================================================
-   舰队战损补充（存档 v11）验收
+   舰队战损补充（全部自选口径）
    用法：node --import ./scripts/register-ts.mjs scripts/check-replenish.cjs
-   覆盖（与任务书逐条对应）：
-     ① 拒绝：开战 / 出征在途 / 占点在途 / 清剿在途（+ 无战损 / 无船坞 / 满编）
-     ② 精确归队：两队都有 h4，出征队损失 1 艘 → **只从出征队扣**（旧实现会扣第一支队）
-     ③ 掠夺多队归队：Σ 各队 lostShips == 损失总数，且每型守恒、只落到真有该型的舰队
-     ④ 尽力补：资源不足 / 缴获卡 / 未解锁 → 部分入队 + skipped 原因；全部跳过 → ok:false
-     ⑤ 补单 FIFO：队列顺序 == lostShips 顺序（reducer 的 REPLENISH_FLEET 全链路）
-     ⑥ 完工四情形投递（立即 / travel / hold→到货 / 退卡库）+ tick 到货/转待命/舰队已删
-     ⑦ 拆坞作废 → 退料 + 清单回到 lostShips；CANCEL_BUILD 同理
-     ⑧ 手动 ADD_SHIP_TO_FLEET 同型 → lostShips 减 1
-     ⑨ 存档 v11 往返 + v10 旧档兜底（lostShips / reinforcements 为空数组）
-     ⑩ 源码级：useTurn 里真的 dispatch TICK_REINFORCEMENTS；两个新 action 都有人派发
-     ⑪ 补给提示：补单队列（建造中/排队/矿点运输）计入 fleetReplenishNote（不再 lostShips 清空就无提示）
+   覆盖：
+     ① 入口：无战损 / 开战 / 出征在途 / 占点在途 / 清剿在途 / 满编
+     ② 清单：战损提醒（名字 + 小图，含缴获舰）+ 可建造候选（不含缴获舰）
+     ③ 自选报价：可补任意可建造舰；不可建造 / 无此名额 / 容量 / 解锁 / 驻地 / 资源
+     ④ reducer 全链路：一次原子提交、逐张 replenishFrom、按 fromLost 核销、可部分补
+     ⑤ 手动编入任意舰也核销一个空位；在途补给计入容量（canAddShip + FleetRow）
+     ⑥ 取消 / 拆坞作废：恢复原战损提醒（replenishFrom），不是玩家所选舰
+     ⑦ 完工投递 / 在途推进仍沿用既有链路
+     ⑧ 存档往返：replenishFrom 可选字段；旧订单 fallback；旧 lostShips 变待选空位
+     ⑨ 源码级：补充入口 / 确认 / 取消 / TICK 派发点
    ============================================================================ */
 const fails = [];
 const fs = require('fs');
@@ -31,6 +29,7 @@ const ROOT = path.resolve(__dirname, '..');
   const { buildSaveData, stateFromSave, migrateSave, SAVE_VERSION } = await import('@/lib/save');
   const R = await import('@/lib/battle/replenish');
   const SY = await import('@/lib/battle/shipyard');
+  const H = await import('@/lib/battle/hangar');
   const MT = await import('@/lib/mining/miningTurn');
   const G = await import('@/lib/galaxy/graph');
   const ACCESS = await import('@/lib/galaxy/access');
@@ -39,7 +38,7 @@ const ROOT = path.resolve(__dirname, '..');
   const ALL_TECH = ['T28', 'T29', 'T30', 'T31', 'T32', 'T33', 'T34', 'T35', 'T36',
     'T37', 'T38', 'T39', 'T40', 'T41', 'T42', 'T43', 'T44', 'T45', 'T46'];
 
-  /** 有殖民地 + 船坞（1~3 级）+ 科技 + 资源充足的状态（与 check-battle-shipyard 的 docked 同形） */
+  /** 有殖民地 + 船坞（1~3 级）+ 科技 + 资源充足的状态 */
   const docked = (level, opts) => {
     const o = opts || {};
     const staffByLevel = o.staffByLevel || {};
@@ -86,13 +85,10 @@ const ROOT = path.resolve(__dirname, '..');
     };
   };
 
-  /**
-   * 建舰队（按 spec 顺序）：`[{ name, ships, defending?, lostShips? }]`。
-   * ⚠ 卡库必须先给足份数（ADD_SHIP_TO_FLEET 的守卫查卡库份数）。
-   * `defending` / `lostShips` 直接写：测试夹具不需要走"打标签"的交互路径。
-   */
+  /** 建舰队（按 spec 顺序）：{ name, ships, defending?, lostShips? } */
   const buildFleets = (base, spec) => {
-    let st = base;
+    // 给卡库补足这些舰各一份（测试夹具的卡库初始为空；不补则 ADD_SHIP_TO_FLEET 会被“卡库只剩 0 份”拒绝）
+    let st = { ...base, cardLibrary: [...base.cardLibrary, ...spec.flatMap((s) => s.ships)] };
     for (const s of spec) {
       st = D(st, { type: 'CREATE_BATTLE_FLEET', name: s.name });
       const id = st.fleets[st.fleets.length - 1].id;
@@ -105,13 +101,8 @@ const ROOT = path.resolve(__dirname, '..');
     }));
     return { ...st, fleets };
   };
-
   const fleetIdOf = (st, name) => st.fleets.find((f) => f.name === name).id;
-  /** 给战斗"钉死"损失（END_BATTLE 的输入是 battle.player.lost；这里只改这一份，不改 prev） */
-  const withLoss = (st, lost, winner) => ({
-    ...st,
-    battle: { ...st.battle, over: true, winner, player: { ...st.battle.player, lost: lost.slice() } },
-  });
+  const pick = (fromLost, cardId) => ({ fromLost, cardId });
   const siteWith = (nodeId, patch) => ({
     ...MT.createEmptySite(),
     state: 'normal',
@@ -120,521 +111,363 @@ const ROOT = path.resolve(__dirname, '..');
   });
 
   // ==========================================================================
-  // [1] 拒绝（ok:false + 中文原因）
+  // [1] 入口 gate：只判能不能开清单，不判缴获战损
   // ==========================================================================
-  console.log('\n[1] 拒绝：开战 / 出征在途 / 占点在途 / 清剿在途');
+  console.log('\n[1] 入口 gate + replenishView：战损提醒 / 候选分开');
+  {
+    const base = buildFleets(docked(3), [{ name: '甲队', ships: ['h1'], lostShips: ['r1', 'h1'] }]);
+    const fid = fleetIdOf(base, '甲队');
+    const gate = R.replenishGate(base, fid);
+    check(gate.ok, '①-1 有战损（含缴获舰 r1）→ 可以打开补充清单', gate.ok ? 'ok' : gate.reason);
+
+    const view = R.replenishView(base, fid);
+    check(view.ok && view.slots.length === 2, '①-2 view.slots 每一条 lostShips 一个空位', J(view.slots));
+    check(view.slots[0].lostCardId === 'r1' && /掠夺者快艇/.test(view.slots[0].name) && /r1/.test(view.slots[0].artSrc),
+      '①-3 缴获舰也生成战损提醒：名字 + 小图', J(view.slots[0]));
+    check(view.slots[1].lostCardId === 'h1' && /圣火巡逻艇/.test(view.slots[1].name) && /h1/.test(view.slots[1].artSrc),
+      '①-4 可建造舰损失也是同一种空位提醒', J(view.slots[1]));
+    check(view.candidates.some((c) => c.id === 'h1') && view.candidates.every((c) => c.id !== 'r1'),
+      '①-5 候选只含可建造舰（r1 缴获舰不在候选里）');
+    check(view.total === 1 && view.inflight === 0 && view.committed === 1 && view.capacityLeft === 29,
+      '①-6 view 容量口径：total + inflight = committed；capacityLeft = 30 − committed', J({ total: view.total, inflight: view.inflight, capacityLeft: view.capacityLeft }));
+
+    const noLoss = { ...base, fleets: base.fleets.map((f) => ({ ...f, lostShips: [] })) };
+    check(!R.replenishGate(noLoss, fid).ok && /没有战损/.test(R.replenishGate(noLoss, fid).reason || ''),
+      '①-7 无战损 → 拒绝', R.replenishGate(noLoss, fid).reason);
+
+    const fighting = { ...base, battle: { fleetContributions: [{ fleetId: fid, cardIds: ['h1'] }] } };
+    check(!R.replenishGate(fighting, fid).ok && /正在开战/.test(R.replenishGate(fighting, fid).reason || ''),
+      '①-8 正在开战 → 拒绝');
+    const onExpedition = { ...base, expedition: { bossId: 'b1', fleetId: fid, turnsRemaining: 3 } };
+    check(!R.replenishGate(onExpedition, fid).ok && /出征航路/.test(R.replenishGate(onExpedition, fid).reason || ''),
+      '①-9 出征在途 → 拒绝');
+    const deploying = { ...base, mining: { ...base.mining, sites: { ...base.mining.sites, c_polar: siteWith('c_polar', { state: 'deploying', deployFleetId: fid, deployTurnsLeft: 2 }) } } };
+    check(!R.replenishGate(deploying, fid).ok && /前往矿点/.test(R.replenishGate(deploying, fid).reason || ''),
+      '①-10 占点在途 → 拒绝');
+    const rescuing = { ...base, mining: { ...base.mining, sites: { ...base.mining.sites, c_polar: siteWith('c_polar', { rescueFleetId: fid, rescueTurnsLeft: 1 }) } } };
+    check(!R.replenishGate(rescuing, fid).ok && /清剿航路/.test(R.replenishGate(rescuing, fid).reason || ''),
+      '①-11 清剿在途 → 拒绝');
+
+    const bigLib = Array(30).fill('h1');
+    const full = buildFleets({ ...docked(3), cardLibrary: bigLib }, [{ name: '甲队', ships: bigLib.slice(), lostShips: ['h1'] }]);
+    const fullId = fleetIdOf(full, '甲队');
+    check(!R.replenishGate(full, fullId).ok && /满编|先拆/.test(R.replenishGate(full, fullId).reason || ''),
+      '①-12 满编（0 个剩余舰位）→ 拒绝', R.replenishGate(full, fullId).reason);
+
+    const garrison = {
+      ...base,
+      mining: { ...base.mining, sites: { ...base.mining.sites, c_polar: siteWith('c_polar', { garrisonFleetId: fid }) } },
+    };
+    const gView = R.replenishView(garrison, fid);
+    const expectTurns = G.getGalaxyTurns('c_terran', 'c_polar', ACCESS.getBlockedNodeIds(garrison.factionReputation));
+    check(gView.ok && gView.garrisonTravelTurns === Math.max(1, expectTurns),
+      '①-13 驻守矿点仍可打开；view 带真实运输回合', J({ turns: gView.garrisonTravelTurns, expectTurns }));
+    check(gView.candidates.every((c) => c.id !== 'r1'), '①-14 缴获舰损失后也能从可建造候选里选任何已解锁舰');
+  }
+
+  // ==========================================================================
+  // [2] quoteReplenish：玩家选什么就报什么价（同型 / 异型 / 缴获来源都可）
+  // ==========================================================================
+  console.log('\n[2] quoteReplenish：全部自选');
+  {
+    const base = buildFleets(docked(3), [{ name: '甲队', ships: ['h1'], lostShips: ['r1', 'h1'] }]);
+    const fid = fleetIdOf(base, '甲队');
+
+    const diff = R.quoteReplenish(base, fid, [pick('r1', 'h2')]);
+    check(diff.ok && diff.count === 1 && eq(diff.orders, [pick('r1', 'h2')])
+      && diff.cost.gold === SY.buildCost('h2').gold && diff.cost.alloy === SY.buildCost('h2').alloy,
+      '②-1 来自缴获舰的空位可选任意可建造舰（如 h2），按所选舰的 buildCost 报价', diff.ok ? J(diff.orders) : diff.reason);
+
+    const same = R.quoteReplenish(base, fid, [pick('h1', 'h1')]);
+    check(same.ok && same.orders[0].cardId === 'h1', '②-2 也可以选原型号（只是普通自选）', same.ok ? 'ok' : same.reason);
+
+    const capturedTarget = R.quoteReplenish(base, fid, [pick('r1', 'r1')]);
+    check(!capturedTarget.ok && /无法建造|可建造舰船/.test(capturedTarget.reason || ''),
+      '②-3 候选只能是可建造舰；缴获舰不能作为补位目标', capturedTarget.ok ? 'ok' : capturedTarget.reason);
+
+    const badSlot = R.quoteReplenish(base, fid, [pick('c2', 'h1')]);
+    check(!badSlot.ok && /补位空位/.test(badSlot.reason || ''), '②-4 不存在的 fromLost 名额 → 拒绝', badSlot.ok ? 'ok' : badSlot.reason);
+
+    const dupSlot = R.quoteReplenish(base, fid, [pick('r1', 'h1'), pick('r1', 'h2')]);
+    check(!dupSlot.ok, '②-5 同一个名额不能重复核销（两个 pick 只对应一条 r1 损失）', dupSlot.ok ? 'ok' : dupSlot.reason);
+
+    const partial = R.quoteReplenish(base, fid, [pick('h1', 'c2')]);
+    check(partial.ok && partial.count === 1, '②-6 可以只补一部分空位；没选的留在 lostShips 下次再补', partial.ok ? 'ok' : partial.reason);
+
+    const empty = R.quoteReplenish(base, fid, []);
+    check(!empty.ok && /还没有选择/.test(empty.reason || ''), '②-7 没有选择 → 不能确认');
+
+    const poor = buildFleets(docked(3, { gold: 1600, alloy: 16, materials: { silicon: 4 } }), [
+      { name: '甲队', ships: [], lostShips: ['h1', 'h1'] },
+    ]);
+    const poorId = fleetIdOf(poor, '甲队');
+    const one = R.quoteReplenish(poor, poorId, [pick('h1', 'h1')]);
+    const twice = R.quoteReplenish(poor, poorId, [pick('h1', 'h1'), pick('h1', 'h1')]);
+    check(one.ok && !twice.ok && /不足/.test(twice.reason || ''),
+      '②-8 多艘的预算要一起投影：钱只够 1 艘时不能下 2 张单', twice.ok ? 'ok' : twice.reason);
+
+    const locked = buildFleets(docked(1), [{ name: '甲队', ships: ['h3'], lostShips: ['h3'] }]);
+    const lockedId = fleetIdOf(locked, '甲队');
+    const lockedQ = R.quoteReplenish(locked, lockedId, [pick('h3', 'h3')]);
+    check(!lockedQ.ok && !!(lockedQ.reason || ''), '②-9 未解锁的舰型不能确认（沿用 lockGate 的中文原因）', lockedQ.ok ? 'ok' : lockedQ.reason);
+
+    const noStaff = buildFleets(docked(1, { staffByLevel: { 1: 0 } }), [{ name: '甲队', ships: ['h1'], lostShips: ['h1'] }]);
+    const noStaffId = fleetIdOf(noStaff, '甲队');
+    const noStaffQ = R.quoteReplenish(noStaff, noStaffId, [pick('h1', 'h1')]);
+    check(!noStaffQ.ok && /入驻/.test(noStaffQ.reason || ''), '②-10 船坞无人入驻 → 不能确认并写明原因', noStaffQ.ok ? 'ok' : noStaffQ.reason);
+
+    const lib29 = Array(30).fill('h1');
+    const cap29 = buildFleets({ ...docked(3), cardLibrary: lib29 }, [{ name: '甲队', ships: lib29.slice(0, 29), lostShips: ['h1', 'h1'] }]);
+    const cap29Id = fleetIdOf(cap29, '甲队');
+    const capQ = R.quoteReplenish(cap29, cap29Id, [pick('h1', 'h1'), pick('h1', 'h1')]);
+    check(!capQ.ok && /舰位只剩 1 个/.test(capQ.reason || ''), '②-11 多挂超出容量 → 拒绝并说明只剩几个舰位', capQ.ok ? 'ok' : capQ.reason);
+  }
+
+  // ==========================================================================
+  // [3] reducer：一次原子提交；按 fromLost 核销；可部分补
+  // ==========================================================================
+  console.log('\n[3] REPLENISH_FLEET 全链路');
+  {
+    const base = buildFleets(docked(3), [{ name: '甲队', ships: ['h1', 'c1'], lostShips: ['r1', 'h1', 'c2'] }]);
+    const fid = fleetIdOf(base, '甲队');
+    const picks = [pick('r1', 'c2'), pick('h1', 'h2')];
+    const q = R.quoteReplenish(base, fid, picks);
+    const after = D(base, { type: 'REPLENISH_FLEET', fleetId: fid, picks });
+    check(q.ok && after.buildQueue.length === 2, '③-1 选 2 个空位 → 两张造船订单', J(after.buildQueue));
+    check(after.buildQueue[0].replenishFor === fid && after.buildQueue[0].replenishFrom === 'r1'
+      && after.buildQueue[0].cardId === 'c2',
+      '③-2 订单 1：replenishFor=舰队，replenishFrom=r1（原损失），cardId=c2（玩家自选）', J(after.buildQueue[0]));
+    check(after.buildQueue[1].replenishFor === fid && after.buildQueue[1].replenishFrom === 'h1'
+      && after.buildQueue[1].cardId === 'h2',
+      '③-3 订单 2：来源 h1 → 自选 h2（不复用原型号）', J(after.buildQueue[1]));
+    check(eq(after.fleets.find((f) => f.id === fid).lostShips, ['c2']),
+      '③-4 只核销被选中的 fromLost；未选的 c2 留在 lostShips', J(after.fleets.find((f) => f.id === fid).lostShips));
+    check(after.ships[0].gold === base.ships[0].gold - q.cost.gold
+      && after.ships[0].alloy === base.ships[0].alloy - q.cost.alloy,
+      '③-5 按所选两艘的聚合报价一次扣费', J({ before: base.ships[0].gold, after: after.ships[0].gold }));
+    check(eq(base.fleets.find((f) => f.id === fid).lostShips, ['r1', 'h1', 'c2']) && base.buildQueue.length === 0,
+      '③-6 reducer 不 mutate 入参');
+    check(after.eventLog[0].event === '舰队补充' && /自选补位 2 艘/.test(after.eventLog[0].detail),
+      '③-7 写「舰队补充」事件（自选补位 2 艘）', after.eventLog[0].detail);
+
+    const again = D(after, { type: 'REPLENISH_FLEET', fleetId: fid, picks });
+    check(again.buildQueue.length === 2 && again.ships[0].gold === after.ships[0].gold
+      && again.eventLog[0].event === '舰队补充被拒',
+      '③-8 相同 picks 再点一次：名额已核销 → 被拒，不重复扣费/入队', again.eventLog[0].detail);
+
+    const sameBase = buildFleets(docked(3), [{ name: '甲队', ships: ['h1'], lostShips: ['r1', 'h1'] }]);
+    const sameId = fleetIdOf(sameBase, '甲队');
+    const samePicks = [pick('r1', 'c2'), pick('h1', 'c2')];
+    const sameAfter = D(sameBase, { type: 'REPLENISH_FLEET', fleetId: sameId, picks: samePicks });
+    check(sameAfter.buildQueue.length === 2 && sameAfter.buildQueue.every((it) => it.cardId === 'c2')
+      && sameAfter.buildQueue[0].replenishFrom === 'r1' && sameAfter.buildQueue[1].replenishFrom === 'h1',
+      '③-9 两个空位都选同一型 → 两张独立订单（不按 cardId 合并）；各自来源仍正确', J(sameAfter.buildQueue.map((it) => [it.cardId, it.replenishFrom])));
+
+    const badBase = buildFleets(docked(3), [{ name: '甲队', ships: ['h1'], lostShips: ['h1'] }]);
+    const badId = fleetIdOf(badBase, '甲队');
+    const badAfter = D(badBase, { type: 'REPLENISH_FLEET', fleetId: badId, picks: [pick('h1', 'r1')] });
+    check(badAfter.buildQueue.length === 0 && badAfter.ships[0].gold === badBase.ships[0].gold
+      && eq(badAfter.fleets, badBase.fleets) && badAfter.eventLog[0].event === '舰队补充被拒',
+      '③-10 校验失败：原样返回（不扣费、不核销、不入队）+ 写拒绝事件', badAfter.eventLog[0].detail);
+  }
+
+  // ==========================================================================
+  // [4] 手动编入任意舰 → 核销一个空位；容量必须算在途
+  // ==========================================================================
+  console.log('\n[4] 手动编入核销 / 在途补给容量');
+  {
+    const base0 = docked(3);
+    const base = buildFleets({ ...base0, cardLibrary: [...base0.cardLibrary, 'h2'] }, [{ name: '甲队', ships: ['h1'], lostShips: ['r1', 'h1'] }]);
+    const fid = fleetIdOf(base, '甲队');
+    const after = D(base, { type: 'ADD_SHIP_TO_FLEET', fleetId: fid, shipId: 'h2' });
+    const af = after.fleets.find((f) => f.id === fid);
+    check(af.shipIds.includes('h2') && af.lostShips.length === 1 && af.lostShips[0] === 'h1',
+      '④-1 手动编入 h2（与 r1 不同型）也核销最早一条空位 r1；不是同型才核销', J(af.lostShips));
+    check(after.buildQueue.length === 0, '④-2 手动编入不产生补位订单');
+
+    const lib = Array(30).fill('h1');
+    const capBase = buildFleets({ ...docked(3), cardLibrary: lib }, [{ name: '甲队', ships: lib.slice(0, 28), lostShips: ['h1'] }]);
+    const capId = fleetIdOf(capBase, '甲队');
+    const cost = SY.buildCost('c2');
+    const inflight = [
+      { cardId: 'c2', active: true, turnsLeft: 1, cost, replenishFor: capId, replenishFrom: 'h1' },
+      { cardId: 'c2', active: false, turnsLeft: 1, cost, replenishFor: capId, replenishFrom: 'h1' },
+    ];
+    const capState = { ...capBase, buildQueue: inflight };
+    const addCheck = H.canAddShip(capState, capId, 'h1');
+    check(!addCheck.ok && /在途|预留/.test(addCheck.reason || ''),
+      '④-3 28 已编 + 2 在途 = 30 → canAddShip 拒绝（不能只看到 28/30 就编入）', addCheck.reason);
+    const row = H.fleetRows(capState).find((r) => r.id === capId);
+    check(row.capacityLeft === 0 && row.inflight === 2 && row.committed === 30,
+      '④-4 FleetRow.capacityLeft 扣掉在途：committed=30 / inflight=2 / 还能再编 0', J({ cap: row.capacityLeft, i: row.inflight, c: row.committed }));
+    const blocked = D(capState, { type: 'ADD_SHIP_TO_FLEET', fleetId: capId, shipId: 'h1' });
+    check(blocked.fleets.find((f) => f.id === capId).shipIds.length === 28,
+      '④-5 reducer 同样拒绝超额手动编入（走同一个 canAddShip）');
+    const view = R.replenishView(capState, capId);
+    check(view.capacityLeft === 0 && !R.replenishGate(capState, capId).ok && !R.quoteReplenish(capState, capId, [pick('h1', 'h1')]).ok,
+      '④-6 补位入口与报价读同一 committed：在途占满后不能再补', R.replenishGate(capState, capId).reason);
+  }
+
+  // ==========================================================================
+  // [5] 取消 / 拆坞作废：按 replenishFrom 恢复原战损提醒
+  // ==========================================================================
+  console.log('\n[5] 取消 / 拆坞：退原损失，不退玩家所选舰');
   {
     const base = buildFleets(docked(3), [{ name: '甲队', ships: ['h1'], lostShips: ['h1'] }]);
     const fid = fleetIdOf(base, '甲队');
-
-    const noLoss = R.replenishPlan({ ...base, fleets: base.fleets.map((f) => ({ ...f, lostShips: [] })) }, fid);
-    check(!noLoss.ok && /没有战损/.test(noLoss.reason), '①-0 无战损 → 拒绝', noLoss.ok ? 'ok' : noLoss.reason);
-
-    const fighting = R.replenishPlan({
-      ...base,
-      battle: { fleetContributions: [{ fleetId: fid, cardIds: ['h1'] }] },
-    }, fid);
-    check(!fighting.ok && /正在开战/.test(fighting.reason) && fighting.reason.length > 0, '①-1 正在开战 → 拒绝且原因非空', fighting.ok ? 'ok' : fighting.reason);
-
-    const onExpedition = R.replenishPlan({
-      ...base,
-      expedition: { bossId: 'b1', fleetId: fid, turnsRemaining: 3 },
-    }, fid);
-    check(!onExpedition.ok && /出征航路/.test(onExpedition.reason) && onExpedition.reason.length > 0, '①-2 出征跃迁中 → 拒绝', onExpedition.ok ? 'ok' : onExpedition.reason);
-
-    const deploying = R.replenishPlan({
-      ...base,
-      mining: {
-        ...base.mining,
-        sites: { ...base.mining.sites, c_polar: siteWith('c_polar', { state: 'deploying', deployFleetId: fid, deployTurnsLeft: 2 }) },
-      },
-    }, fid);
-    check(!deploying.ok && /前往矿点/.test(deploying.reason) && deploying.reason.length > 0, '①-3 占点在途 → 拒绝', deploying.ok ? 'ok' : deploying.reason);
-
-    const rescuing = R.replenishPlan({
-      ...base,
-      mining: {
-        ...base.mining,
-        sites: { ...base.mining.sites, c_polar: siteWith('c_polar', { rescueFleetId: fid, rescueTurnsLeft: 1 }) },
-      },
-    }, fid);
-    check(!rescuing.ok && /清剿航路/.test(rescuing.reason) && rescuing.reason.length > 0, '①-4 清剿在途 → 拒绝', rescuing.ok ? 'ok' : rescuing.reason);
-
-    const noDockBase = buildFleets(docked(0), [{ name: '甲队', ships: ['h1'], lostShips: ['h1'] }]);
-    const noDockPlan = R.replenishPlan(noDockBase, fleetIdOf(noDockBase, '甲队'));
-    check(!noDockPlan.ok && /船坞|殖民地/.test(noDockPlan.reason), '①-5 没船坞 → 拒绝（复用 lockGate 的原因）', noDockPlan.ok ? 'ok' : noDockPlan.reason);
-  }
-
-  // ==========================================================================
-  // [2] 精确归队（旧实现会扣错队）
-  // ==========================================================================
-  console.log('\n[2] 精确归队：两队都有 h4，出征队损失 1 艘只扣出征队');
-  {
-    const base = { ...docked(3), cardLibrary: ['h4', 'h4', 'h4'] };
-    // ⚠ 顺序：乙队（含 h4）在前、出征的甲队在后 —— 旧实现"找第一支含该 id 的舰队"会扣到乙队
-    const st = buildFleets(base, [
-      { name: '乙队', ships: ['h4'] },
-      { name: '甲队', ships: ['h4', 'h4'] },
-    ]);
-    const yi = fleetIdOf(st, '乙队');
-    const jia = fleetIdOf(st, '甲队');
-    let s = D(st, { type: 'START_EXPEDITION', bossId: 'b1', fleetId: jia, turns: 0 });
-    s = D(s, { type: 'START_BATTLE', bossId: 'b1', fleet: s.fleets.find((f) => f.id === jia).shipIds.slice(), kind: 'expedition', seed: 20261209 });
-    check(eq(s.battle.fleetContributions, [{ fleetId: jia, cardIds: ['h4', 'h4'] }]),
-      '②-0 战斗记下了归属（出征队 = 甲队）', J(s.battle && s.battle.fleetContributions));
-    s = withLoss(s, ['h4'], 'boss');
-    s = D(s, { type: 'END_BATTLE' });
-    const jiaAfter = s.fleets.find((f) => f.id === jia);
-    const yiAfter = s.fleets.find((f) => f.id === yi);
-    check(eq(jiaAfter.lostShips, ['h4']), '②-1 出征队 lostShips = [h4]', J(jiaAfter.lostShips));
-    check(eq(yiAfter.lostShips, []), '②-2 **乙队 lostShips 仍为空（旧实现会在这里扣错）**', J(yiAfter.lostShips));
-    check(yiAfter.shipIds.includes('h4') && yiAfter.shipIds.length === 1, '②-3 乙队的 h4 原样保留', J(yiAfter.shipIds));
-    check(jiaAfter.shipIds.length === 1 && s.cardLibrary.length === 2, '②-4 出征队少 1 艘、卡库少 1 份',
-      J({ jia: jiaAfter.shipIds.length, lib: s.cardLibrary.length }));
-  }
-
-  // ==========================================================================
-  // [3] 掠夺多队归队（最大余数法分摊）
-  // ==========================================================================
-  console.log('\n[3] 掠夺多队归队：Σ lostShips == 损失总数、每型守恒');
-  {
-    const base = { ...docked(3), cardLibrary: ['h4', 'h4', 'h4', 'h4', 'h4', 'c1'] };
-    const st0 = buildFleets(base, [
-      { name: '乙队', ships: ['h4', 'h4', 'h4'], defending: true },
-      { name: '甲队', ships: ['h4', 'h4'], defending: true },
-      { name: '丙队', ships: ['c1'], defending: true },
-    ]);
-    const yi = fleetIdOf(st0, '乙队');
-    const jia = fleetIdOf(st0, '甲队');
-    const bing = fleetIdOf(st0, '丙队');
-    const st = {
-      ...st0,
-      raid: { inTurns: null, arrivedTurns: 3, immuneTurns: 0, raiders: 1, arrived: true },
+    const item = {
+      cardId: 'c2', active: false, turnsLeft: 1, cost: SY.buildCost('c2'),
+      replenishFor: fid, replenishFrom: 'r1',
     };
-    let s = D(st, { type: 'START_RAID_BATTLE' });
-    check(!!s.battle, '③-0 掠夺战已建场');
-    check(eq(s.battle.fleetContributions, [
-      { fleetId: yi, cardIds: ['h4', 'h4', 'h4'] },
-      { fleetId: jia, cardIds: ['h4', 'h4'] },
-      { fleetId: bing, cardIds: ['c1'] },
-    ]), '③-1 归属按「舰队顺序 → 队内顺序」拆开', J(s.battle && s.battle.fleetContributions));
-    s = withLoss(s, ['h4', 'h4'], 'boss');
-    s = D(s, { type: 'END_BATTLE' });
-    const after = (id) => s.fleets.find((f) => f.id === id);
-    const sum = s.fleets.reduce((n, f) => n + (f.lostShips || []).length, 0);
-    check(sum === 2, '③-2 Σ 各队 lostShips == 损失总数（2）', String(sum));
-    check(eq(after(bing).lostShips, []), '③-3 没有 h4 的丙队不会被分摊到 h4（只落到真有该型的舰队）', J(after(bing).lostShips));
-    const h4Lost = s.fleets.reduce((n, f) => n + (f.lostShips || []).filter((x) => x === 'h4').length, 0);
-    check(h4Lost === 2, '③-4 每型守恒：h4 共损失 2 份', String(h4Lost));
-    check(eq([after(yi).lostShips, after(jia).lostShips], [['h4'], ['h4']]),
-      '③-5 最大余数法：3:2 贡献、损失 2 → 1:1', J([after(yi).lostShips, after(jia).lostShips]));
-    const h4Left = s.fleets.reduce((n, f) => n + f.shipIds.filter((x) => x === 'h4').length, 0);
-    check(h4Left === 3 && s.cardLibrary.filter((x) => x === 'h4').length === 3, '③-6 舰队与卡库各少 2 份 h4', J({ h4Left, lib: s.cardLibrary.filter((x) => x === 'h4').length }));
+    const st = { ...base, buildQueue: [item] };
+    const cancelled = D(st, { type: 'CANCEL_BUILD', index: 0 });
+    const cf = cancelled.fleets.find((f) => f.id === fid);
+    check(eq(cf.lostShips, ['h1', 'r1']), '⑤-1 CANCEL_BUILD：lostShips 恢复的是原损失 r1（不是所选 c2）', J(cf.lostShips));
+    check(cancelled.buildQueue.length === 0 && cancelled.ships[0].gold > st.ships[0].gold,
+      '⑤-2 取消排队项：退资源（buildRefund）并移除队列项');
+
+    const legacy = { ...st, buildQueue: [{ ...item, replenishFrom: undefined }] };
+    const legacyCancelled = D(legacy, { type: 'CANCEL_BUILD', index: 0 });
+    check(eq(legacyCancelled.fleets.find((f) => f.id === fid).lostShips, ['h1', 'c2']),
+      '⑤-3 旧订单没有 replenishFrom → 回退 cardId 恢复', J(legacyCancelled.fleets.find((f) => f.id === fid).lostShips));
+
+    let adv = SY.advanceQueue(st.buildQueue, 0).cancelled;
+    let fleets = st.fleets;
+    for (const it of adv) fleets = R.restoreLostShips(fleets, it.replenishFor, [it.replenishFrom ?? it.cardId]);
+    check(adv.length === 1 && eq(fleets.find((f) => f.id === fid).lostShips, ['h1', 'r1']),
+      '⑤-4 拆坞作废（advanceQueue cancelled）也用 replenishFrom 恢复');
+    check(/replenishFrom \?\? item\.cardId/.test(fs.readFileSync(path.join(ROOT, 'src/hooks/useTurn.ts'), 'utf8'))
+      && /replenishFrom \?\? item\.cardId/.test(fs.readFileSync(path.join(ROOT, 'src/hooks/gameReducer.ts'), 'utf8')),
+      '⑤-5 CANCEL_BUILD 与 useTurn 拆坞两条路径都传 replenishFrom（源码断言）');
   }
 
   // ==========================================================================
-  // [4] 尽力补（部分入队 / 全部跳过 / 资源不足 / 未解锁 / 满编）
+  // [6] 完工投递 / 补给推进（既有链路的回归）
   // ==========================================================================
-  console.log('\n[4] 尽力补：能补的补、补不了的给原因');
-  {
-    // 只研了 T28（蓝图解析），没研 T29（精锐改装）→ 橙卡 h7 未解锁
-    const base = buildFleets(docked(3, { techs: ['T28'] }), [
-      { name: '甲队', ships: ['h1'], lostShips: ['h1', 'r1', 'h7'] },
-    ]);
-    const fid = fleetIdOf(base, '甲队');
-    const plan = R.replenishPlan(base, fid);
-    check(plan.ok, '④-1 至少有一张能补 → ok:true（尽力补，不整单拒绝）', plan.ok ? 'ok' : plan.reason);
-    if (plan.ok) {
-      check(eq(plan.enqueue, ['h1']), '④-2 只把能造且买得起的 h1 入队', J(plan.enqueue));
-      check(plan.skipped.length === 2, '④-3 另外两张进 skipped', String(plan.skipped.length));
-      check(/缴获/.test(plan.skipped.find((x) => x.cardId === 'r1').reason), '④-4 缴获的敌方战舰 → 「这是缴获的敌方战舰，无法建造」', plan.skipped.find((x) => x.cardId === 'r1').reason);
-      check(/更高等级船坞|科技/.test(plan.skipped.find((x) => x.cardId === 'h7').reason), '④-5 未解锁 → 「需要更高等级船坞或相应科技」', plan.skipped.find((x) => x.cardId === 'h7').reason);
-      check(plan.cost.gold === SY.buildCost('h1').gold && plan.cost.alloy === SY.buildCost('h1').alloy, '④-6 cost = 已入队那几张的造价之和', J(plan.cost));
-    }
-
-    const allSkipped = buildFleets(docked(3), [{ name: '甲队', ships: [], lostShips: ['r1'] }]);
-    const p2 = R.replenishPlan(allSkipped, fleetIdOf(allSkipped, '甲队'));
-    check(!p2.ok && /缴获/.test(p2.reason), '④-7 全部被跳过 → ok:false 且说明首条跳过原因', p2.ok ? 'ok' : p2.reason);
-
-    // 资源只够造 1 艘白卡（h1 = 1600 金币 + 16 合金 + 4 硅片）
-    const poor = buildFleets(docked(3, { gold: 1600, alloy: 16, materials: { silicon: 4 } }), [
-      { name: '甲队', ships: ['h1'], lostShips: ['h1', 'h1'] },
-    ]);
-    const p3 = R.replenishPlan(poor, fleetIdOf(poor, '甲队'));
-    check(p3.ok && p3.enqueue.length === 1 && p3.skipped.length === 1 && /不足/.test(p3.skipped[0].reason),
-      '④-8 资源不足 → 只补得起 1 艘，第 2 艘 skipped 且原因含「不足」',
-      p3.ok ? J({ enqueue: p3.enqueue, skipped: p3.skipped }) : p3.reason);
-
-    const locked = buildFleets(docked(1), [{ name: '甲队', ships: ['h3'], lostShips: ['h3'] }]);
-    const p4 = R.replenishPlan(locked, fleetIdOf(locked, '甲队'));
-    check(!p4.ok && /更高等级船坞/.test(p4.reason), '④-9 船坞等级不够 → 未解锁原因', p4.ok ? 'ok' : p4.reason);
-
-    const noStaff = buildFleets(docked(1, { staffByLevel: { 1: 0 } }), [{ name: '甲队', ships: ['h1'], lostShips: ['h1'] }]);
-    const p5 = R.replenishPlan(noStaff, fleetIdOf(noStaff, '甲队'));
-    check(!p5.ok && /入驻/.test(p5.reason), '④-10 船坞没入驻 → 复用 dockStaffGate 的原因', p5.ok ? 'ok' : p5.reason);
-
-    const bigLib = [];
-    for (let i = 0; i < 30; i++) bigLib.push('c1');
-    const full = buildFleets({ ...docked(3), cardLibrary: bigLib }, [
-      { name: '甲队', ships: bigLib.slice(), lostShips: ['h1'] },
-    ]);
-    const p6 = R.replenishPlan(full, fleetIdOf(full, '甲队'));
-    check(!p6.ok && /满编/.test(p6.reason), '④-11 编制满 → 「这支队满编了，先拆一艘再补」', p6.ok ? 'ok' : p6.reason);
-  }
-
-  // ==========================================================================
-  // [5] FIFO 顺序 + REPLENISH_FLEET 全链路（扣费 / 入队 / lostShips / 事件）
-  // ==========================================================================
-  console.log('\n[5] 补单 FIFO == lostShips 顺序；REPLENISH_FLEET 扣费与入队');
-  {
-    const base = buildFleets(docked(3), [{ name: '甲队', ships: ['c1'], lostShips: ['c2', 'h1', 'c3'] }]);
-    const fid = fleetIdOf(base, '甲队');
-    const plan = R.replenishPlan(base, fid);
-    check(plan.ok && eq(plan.enqueue, ['c2', 'h1', 'c3']), '⑤-1 预检按 lostShips 原序入队', plan.ok ? J(plan.enqueue) : plan.reason);
-
-    const beforeGold = base.ships[0].gold;
-    const expectedGold = SY.buildCost('c2').gold + SY.buildCost('h1').gold + SY.buildCost('c3').gold;
-    const s = D(base, { type: 'REPLENISH_FLEET', fleetId: fid });
-    check(s.buildQueue.length === 3, '⑤-2 三艘都进造船队列', String(s.buildQueue.length));
-    check(eq(s.buildQueue.map((it) => it.cardId), ['c2', 'h1', 'c3']), '⑤-3 队列顺序 == lostShips 顺序（FIFO）', J(s.buildQueue.map((it) => it.cardId)));
-    check(s.buildQueue.every((it) => it.replenishFor === fid), '⑤-4 每一项都打了 replenishFor（补单标记）', J(s.buildQueue.map((it) => it.replenishFor)));
-    check(s.buildQueue[0].active === true && s.buildQueue[1].active === true && s.buildQueue[2].active === false,
-      '⑤-5 同时建造位 2 个：前两艘开工、第三艘排队', J(s.buildQueue.map((it) => it.active)));
-    check(s.ships[0].gold === beforeGold - expectedGold, '⑤-6 按三艘造价之和扣金币', String(beforeGold - s.ships[0].gold));
-    check(eq(s.fleets.find((f) => f.id === fid).lostShips, []), '⑤-7 已入队的从 lostShips 扣掉（清单清空）', J(s.fleets.find((f) => f.id === fid).lostShips));
-    check(/补充舰队：排队 3 艘（跳过 0 艘）/.test(s.eventLog[0].detail), '⑤-8 事件记录：补充舰队：排队 3 艘（跳过 0 艘）', s.eventLog[0].detail);
-
-    // 部分跳过时，只扣掉真正入队的那几份、跳过的留在清单里
-    const mix = buildFleets(docked(3, { techs: ['T28'] }), [{ name: '甲队', ships: ['h1'], lostShips: ['h1', 'r1'] }]);
-    const mixId = fleetIdOf(mix, '甲队');
-    const mixAfter = D(mix, { type: 'REPLENISH_FLEET', fleetId: mixId });
-    check(eq(mixAfter.fleets.find((f) => f.id === mixId).lostShips, ['r1']), '⑤-9 跳过的战损留在 lostShips（下次再补）', J(mixAfter.fleets.find((f) => f.id === mixId).lostShips));
-    check(/跳过 1 艘/.test(mixAfter.eventLog[0].detail), '⑤-10 事件写明跳过数', mixAfter.eventLog[0].detail);
-
-    // 被拒时：不改状态、但写一条事件（不静默失败）
-    const noLoss = buildFleets(docked(3), [{ name: '甲队', ships: ['h1'] }]);
-    const nid = fleetIdOf(noLoss, '甲队');
-    const rejected = D(noLoss, { type: 'REPLENISH_FLEET', fleetId: nid });
-    check(eq(rejected.buildQueue, []) && rejected.fleets === noLoss.fleets && /没有战损/.test(rejected.eventLog[0].detail),
-      '⑤-11 被拒：状态原样 + 事件记录写明原因', rejected.eventLog[0] && rejected.eventLog[0].detail);
-  }
-
-  // ==========================================================================
-  // [6] 完工四情形投递 + tick
-  // ==========================================================================
-  console.log('\n[6] 完工投递（立即 / travel / hold / 退卡库）与补给推进');
-  {
-    // ① 立即入队
-    const idle = buildFleets(docked(3), [{ name: '甲队', ships: ['h1'] }]);
-    const idleId = fleetIdOf(idle, '甲队');
-    const item = { cardId: 'c2', active: true, turnsLeft: 1, cost: SY.buildCost('c2'), replenishFor: idleId };
-    const deliver = R.deliverCompletedBuild(idle, item);
-    check(deliver.state.fleets.find((f) => f.id === idleId).shipIds.includes('c2') && deliver.state.cardLibrary.length === idle.cardLibrary.length,
-      '⑥-1 舰队空闲 → 立即入队（不进卡库）', J(deliver.events));
-    check(deliver.events.some((e) => e.event === '补给到达'), '⑥-2 立即投递写「补给到达」事件', J(deliver.events));
-
-    // ② 驻守矿点 → travel（回合 = 真实距离，下限 1）
-    let garrison = buildFleets(docked(3), [{ name: '甲队', ships: ['h1'] }]);
-    const gid = fleetIdOf(garrison, '甲队');
-    garrison = {
-      ...garrison,
-      mining: { ...garrison.mining, sites: { ...garrison.mining.sites, c_polar: siteWith('c_polar', { garrisonFleetId: gid }) } },
-    };
-    const expectedTurns = Math.max(1, G.getGalaxyTurns('c_terran', 'c_polar', ACCESS.getBlockedNodeIds(garrison.factionReputation)));
-    const gDeliver = R.deliverCompletedBuild(garrison, { ...item, replenishFor: gid });
-    const rt = gDeliver.state.reinforcements[0];
-    check(rt && rt.waiting === 'travel' && rt.turnsRemaining === expectedTurns && rt.fleetId === gid,
-      '⑥-3 矿点驻守 → travel（turnsRemaining = 真实距离，下限 1）', J(rt));
-    check(gDeliver.state.cardLibrary.length === garrison.cardLibrary.length && gDeliver.events.some((e) => e.event === '补给出发'),
-      '⑥-4 travel 投递不进卡库、写「补给出发」', J(gDeliver.events));
-
-    // ③ 跃迁中 → hold
-    let moving = buildFleets(docked(3), [{ name: '甲队', ships: ['h1'] }]);
-    const mid = fleetIdOf(moving, '甲队');
-    moving = { ...moving, expedition: { bossId: 'b1', fleetId: mid, turnsRemaining: 3 } };
-    const hDeliver = R.deliverCompletedBuild(moving, { ...item, replenishFor: mid });
-    const rh = hDeliver.state.reinforcements[0];
-    check(rh && rh.waiting === 'hold' && rh.turnsRemaining === 0, '⑥-5 跃迁中 → hold（turnsRemaining 0）', J(rh));
-    check(/待命/.test(hDeliver.events[0].detail), '⑥-6 hold 投递写明「待命」', hDeliver.events[0].detail);
-
-    // ④ 舰队已不存在 / 满编 → 退卡库
-    const missing = R.deliverCompletedBuild(idle, { ...item, replenishFor: '不存在的舰队' });
-    check(missing.state.cardLibrary.filter((x) => x === 'c2').length === idle.cardLibrary.filter((x) => x === 'c2').length + 1,
-      '⑥-7 舰队已不存在 → 补给退回卡库', J(missing.events));
-    const bigLib = [];
-    for (let i = 0; i < 30; i++) bigLib.push('c1');
-    const full = buildFleets({ ...docked(3), cardLibrary: bigLib }, [{ name: '甲队', ships: bigLib.slice() }]);
-    const fullId = fleetIdOf(full, '甲队');
-    const fullDeliver = R.deliverCompletedBuild(full, { ...item, replenishFor: fullId });
-    check(fullDeliver.state.fleets.find((f) => f.id === fullId).shipIds.length === 30
-      && fullDeliver.state.cardLibrary.filter((x) => x === 'c2').length === 1
-      && fullDeliver.events.some((e) => e.event === '补给退回'),
-      '⑥-8 满编 → 塞不下的退回卡库 + 事件', J(fullDeliver.events));
-
-    // ⑤ travel 到货（舰队已停下 → 入队）
-    const arrive = R.tickReinforcements({
-      ...garrison,
-      reinforcements: [{ id: 'r1', fleetId: gid, cardIds: ['c2'], turnsRemaining: 1, waiting: 'travel' }],
-    });
-    check(arrive.reinforcements.length === 0 && arrive.fleets.find((f) => f.id === gid).shipIds.includes('c2'),
-      '⑥-9 travel 倒计时归零 → 重新判定舰队状态后入队', J(arrive.fleets.find((f) => f.id === gid).shipIds));
-    check(/补给到达/.test(arrive.eventLog[0] && arrive.eventLog[0].event), '⑥-10 到货写事件', J(arrive.eventLog[0]));
-
-    // ⑥ travel 途中舰队又上路了 → 转 hold
-    const convert = R.tickReinforcements({
-      ...garrison,
-      expedition: { bossId: 'b1', fleetId: gid, turnsRemaining: 2 },
-      reinforcements: [{ id: 'r2', fleetId: gid, cardIds: ['c2'], turnsRemaining: 1, waiting: 'travel' }],
-    });
-    check(convert.reinforcements.length === 1 && convert.reinforcements[0].waiting === 'hold' && convert.reinforcements[0].turnsRemaining === 0,
-      '⑥-11 travel 到货时舰队仍在跃迁 → 转 hold（不丢货）', J(convert.reinforcements));
-
-    // ⑦ hold 到货（舰队不跃迁了）
-    const holdArrive = R.tickReinforcements({
-      ...idle,
-      reinforcements: [{ id: 'r3', fleetId: idleId, cardIds: ['c2'], turnsRemaining: 0, waiting: 'hold' }],
-    });
-    check(holdArrive.reinforcements.length === 0 && holdArrive.fleets.find((f) => f.id === idleId).shipIds.includes('c2'),
-      '⑥-12 hold → 舰队停下后直接入队', J(holdArrive.fleets.find((f) => f.id === idleId).shipIds));
-
-    // ⑧ hold 继续等（舰队还在跃迁）
-    const holdWait = R.tickReinforcements({
-      ...moving,
-      reinforcements: [{ id: 'r4', fleetId: mid, cardIds: ['c2'], turnsRemaining: 0, waiting: 'hold' }],
-    });
-    check(holdWait.reinforcements.length === 1 && holdWait.reinforcements[0].waiting === 'hold',
-      '⑥-13 hold 且舰队仍在跃迁 → 继续等', J(holdWait.reinforcements));
-
-    // ⑨ 舰队已被删 → 到货时退卡库
-    const gone = R.tickReinforcements({
-      ...idle,
-      reinforcements: [{ id: 'r5', fleetId: '不存在的舰队', cardIds: ['c2'], turnsRemaining: 0, waiting: 'hold' }],
-    });
-    check(gone.reinforcements.length === 0 && gone.cardLibrary.filter((x) => x === 'c2').length === idle.cardLibrary.filter((x) => x === 'c2').length + 1,
-      '⑥-14 舰队已删 → 退回卡库 + 事件', J(gone.eventLog[0]));
-
-    // ⑩ 没有在途补给时 TICK 返回同一个对象（不制造无意义重渲染）
-    check(R.tickReinforcements(idle) === idle, '⑥-15 没有在途补给时 tick 原样返回', 'different ref');
-
-    // ⑪ 灰字文案
-    const noteState = {
-      ...garrison,
-      fleets: garrison.fleets.map((f) => (f.id === gid ? { ...f, lostShips: ['h1', 'h1', 'c2'] } : f)),
-      reinforcements: [{ id: 'r6', fleetId: gid, cardIds: ['c2'], turnsRemaining: 2, waiting: 'travel' }],
-    };
-    check(/战损 3 艘待补充/.test(R.fleetReplenishNote(noteState, gid)) && /补给在途 2 回合/.test(R.fleetReplenishNote(noteState, gid)),
-      '⑥-16 灰字：战损 3 艘待补充 · 补给在途 2 回合', R.fleetReplenishNote(noteState, gid));
-  }
-
-  // ==========================================================================
-  // [6b] 补给提示：REPLENISH 后还在 queue → fleetReplenishNote 必须给出等待提示
-  // ==========================================================================
-  console.log('\n[6b] 补给提示：补单队列（建造中 / 排队）计入 fleetReplenishNote');
-  {
-    // 真实 reducer 链路：点「补充」→ 三艘进 queue（前两艘开工、第三艘排队），lostShips 立即清空
-    const base = buildFleets(docked(3), [{ name: '甲队', ships: ['h1'], lostShips: ['c4', 'h1', 'c2'] }]);
-    const fid = fleetIdOf(base, '甲队');
-    const afterReplenish = D(base, { type: 'REPLENISH_FLEET', fleetId: fid });
-    const ownQueue = afterReplenish.buildQueue.filter((it) => it.replenishFor === fid);
-    const building = ownQueue.filter((it) => it.active);
-    const waiting = ownQueue.filter((it) => !it.active);
-    check(ownQueue.length === 3 && building.length === 2 && waiting.length === 1,
-      '⑥b-1 REPLENISH 后 3 艘都在 queue：2 艘建造中 + 1 艘排队',
-      J(afterReplenish.buildQueue.map((it) => ({ cardId: it.cardId, active: it.active, replenishFor: it.replenishFor }))));
-    check(eq(afterReplenish.fleets.find((f) => f.id === fid).lostShips, []),
-      '⑥b-2 lostShips 已清空（已入队的补单不在战损行里）');
-    const fastest = Math.min(...building.map((it) => it.turnsLeft));
-    check(fastest === SY.buildTurns('h1') && fastest === 1 && SY.buildTurns('c4') > fastest,
-      '⑥b-3 最短工期取建造中项的最小 turnsLeft（h1=1；首项 c4=2 不是最快）',
-      J(building.map((it) => [it.cardId, it.turnsLeft])));
-    const noteAfterReplenish = R.fleetReplenishNote(afterReplenish, fid);
-    check(noteAfterReplenish.length > 0 && /补给建造中 2 艘/.test(noteAfterReplenish)
-      && /最快还需 1 回合/.test(noteAfterReplenish) && /补充排队中 1 艘/.test(noteAfterReplenish),
-      '⑥b-4 REPLENISH 后还在 queue：fleetReplenishNote 非空，含建造中 / 排队 / 剩余回合提示', noteAfterReplenish);
-    check(!/战损 \d+ 艘待补充/.test(noteAfterReplenish) && !/运往矿点/.test(noteAfterReplenish),
-      '⑥b-5 空闲舰队只提示建造 / 排队，不误报战损或矿点运输', noteAfterReplenish);
-
-    // 只统计本队补单：普通订单与别队补单不显示；最快工期只取本队 active 项
-    const ordinaryOnly = {
-      ...afterReplenish,
-      fleets: afterReplenish.fleets.map((f) => ({ ...f, lostShips: [] })),
-      buildQueue: [
-        { cardId: 'c1', active: true, turnsLeft: 1, cost: SY.buildCost('c1') },
-        { cardId: 'c2', active: true, turnsLeft: 1, cost: SY.buildCost('c2'), replenishFor: 'other-fleet' },
-      ],
-      reinforcements: [],
-    };
-    check(R.fleetReplenishNote(ordinaryOnly, fid) === '',
-      '⑥b-6 仅普通订单 / 别队补单 → 本队提示为空（不串队）', R.fleetReplenishNote(ordinaryOnly, fid));
-    const mixed = {
-      ...ordinaryOnly,
-      buildQueue: [
-        { cardId: 'c4', active: true, turnsLeft: 3, cost: SY.buildCost('c4'), replenishFor: fid },
-        { cardId: 'c1', active: true, turnsLeft: 1, cost: SY.buildCost('c1') },
-        { cardId: 'h1', active: true, turnsLeft: 2, cost: SY.buildCost('h1'), replenishFor: fid },
-        { cardId: 'c2', active: false, turnsLeft: 1, cost: SY.buildCost('c2'), replenishFor: fid },
-        { cardId: 'c3', active: false, turnsLeft: 1, cost: SY.buildCost('c3'), replenishFor: 'other-fleet' },
-      ],
-    };
-    const mixedNote = R.fleetReplenishNote(mixed, fid);
-    check(/补给建造中 2 艘（最快还需 2 回合）/.test(mixedNote) && /补充排队中 1 艘/.test(mixedNote),
-      '⑥b-7 本队两类补单计数正确（建造中 2 / 排队 1），最短工期排除普通订单的 1 回合', mixedNote);
-
-    // 目标驻守矿点：提示造好后还要真实跃迁回合才能运到；完工后切回「补给在途 N 回合」提示
-    let gBase = buildFleets(docked(3), [{ name: '甲队', ships: ['h1'] }]);
-    const gid = fleetIdOf(gBase, '甲队');
-    gBase = {
-      ...gBase,
-      mining: { ...gBase.mining, sites: { ...gBase.mining.sites, c_polar: siteWith('c_polar', { garrisonFleetId: gid }) } },
-    };
-    const travelTurns = Math.max(1, G.getGalaxyTurns('c_terran', 'c_polar', ACCESS.getBlockedNodeIds(gBase.factionReputation)));
-    const garrisonQueueItem = { cardId: 'h1', active: true, turnsLeft: 2, cost: SY.buildCost('h1'), replenishFor: gid };
-    const garrisonBuilding = { ...gBase, buildQueue: [garrisonQueueItem] };
-    const garrisonBuildNote = R.fleetReplenishNote(garrisonBuilding, gid);
-    check(/补给建造中 1 艘（最快还需 2 回合）/.test(garrisonBuildNote)
-      && new RegExp(`造好后还需跃迁 ${travelTurns} 回合运往矿点`).test(garrisonBuildNote),
-      '⑥b-8 目标驻守矿点：提示造好后需真实跃迁回合运往矿点', garrisonBuildNote);
-    const deliveredGarrison = R.deliverCompletedBuild({ ...garrisonBuilding, buildQueue: [] }, garrisonQueueItem);
-    const deliveredNote = R.fleetReplenishNote(deliveredGarrison.state, gid);
-    check(deliveredGarrison.state.reinforcements.length === 1
-      && deliveredGarrison.state.reinforcements[0].waiting === 'travel'
-      && deliveredGarrison.state.reinforcements[0].turnsRemaining === travelTurns
-      && new RegExp(`补给在途 ${travelTurns} 回合`).test(deliveredNote),
-      '⑥b-9 完工后 travel note 仍工作（补给在途 N 回合，N = 真实跃迁回合）', deliveredNote);
-  }
-
-  // ==========================================================================
-  // [7] 作废与取消（退料 + 清单回到 lostShips）
-  // ==========================================================================
-  console.log('\n[7] 拆坞作废 / 取消排队：退料 + 清单回到 lostShips');
+  console.log('\n[6] 完工投递 / 在途推进');
   {
     const base = buildFleets(docked(3), [{ name: '甲队', ships: ['h1'] }]);
     const fid = fleetIdOf(base, '甲队');
-    const queue = [
-      { cardId: 'c2', active: true, turnsLeft: 1, cost: SY.buildCost('c2'), replenishFor: fid },
-      { cardId: 'c3', active: false, turnsLeft: 1, cost: SY.buildCost('c3'), replenishFor: fid },
-    ];
-    const adv = SY.advanceQueue(queue, 0);
-    check(adv.cancelled.length === 2 && adv.cancelled.every((it) => it.replenishFor === fid),
-      '⑦-1 拆坞：补单项全部进 cancelled（带 replenishFor）', J(adv.cancelled.map((it) => it.cardId)));
-    check(SY.buildRefund(adv.cancelled[0]).gold > 0, '⑦-2 退料走 buildRefund（同一份口径）');
-    let fleets = base.fleets;
-    for (const it of adv.cancelled) fleets = R.restoreLostShips(fleets, it.replenishFor, [it.cardId]);
-    check(eq(fleets.find((f) => f.id === fid).lostShips, ['c2', 'c3']),
-      '⑦-3 作废的补单项把卡退回 lostShips', J(fleets.find((f) => f.id === fid).lostShips));
-
-    // CANCEL_BUILD：退料 + 退回 lostShips
-    const cancelState = {
-      ...base,
-      buildQueue: [{ cardId: 'h1', active: false, turnsLeft: 1, cost: SY.buildCost('h1'), replenishFor: fid }],
+    const item = {
+      cardId: 'c2', active: true, turnsLeft: 1, cost: SY.buildCost('c2'),
+      replenishFor: fid, replenishFrom: 'r1',
     };
-    const goldBefore = cancelState.ships[0].gold;
-    const cancelled = D(cancelState, { type: 'CANCEL_BUILD', index: 0 });
-    check(cancelled.buildQueue.length === 0, '⑦-4 CANCEL_BUILD 清掉队列项');
-    check(cancelled.ships[0].gold > goldBefore, '⑦-5 CANCEL_BUILD 按实付退料', String(cancelled.ships[0].gold - goldBefore));
-    check(eq(cancelled.fleets.find((f) => f.id === fid).lostShips, ['h1']),
-      '⑦-6 取消补单 → 退回该队 lostShips', J(cancelled.fleets.find((f) => f.id === fid).lostShips));
+    const idleDeliver = R.deliverCompletedBuild(base, item);
+    check(idleDeliver.state.fleets.find((f) => f.id === fid).shipIds.length === 2
+      && idleDeliver.state.cardLibrary.length === base.cardLibrary.length,
+      '⑥-1 空闲舰队完工 → 立刻入队，不进卡库');
+
+    const site = siteWith('c_polar', { garrisonFleetId: fid });
+    const garrison = { ...base, mining: { ...base.mining, sites: { ...base.mining.sites, c_polar: site } } };
+    const travel = R.deliverCompletedBuild(garrison, item);
+    const expectTurns = Math.max(1, G.getGalaxyTurns('c_terran', 'c_polar', ACCESS.getBlockedNodeIds(garrison.factionReputation)));
+    check(travel.state.reinforcements.length === 1 && travel.state.reinforcements[0].waiting === 'travel'
+      && travel.state.reinforcements[0].turnsRemaining === expectTurns,
+      '⑥-2 驻守矿点完工 → reinforcement travel（真实星图回合）', J(travel.state.reinforcements));
+
+    let ticked = travel.state;
+    for (let i = 0; i < expectTurns; i++) ticked = R.tickReinforcements(ticked);
+    check(ticked.reinforcements.length === 0
+      && ticked.fleets.find((f) => f.id === fid).shipIds.length === 2,
+      '⑥-3 travel 倒计时归零 → 补给自动入队', J(ticked.reinforcements));
+
+    const held = { ...base, expedition: { bossId: 'b1', fleetId: fid, turnsRemaining: 2 } };
+    const hold = R.deliverCompletedBuild(held, item);
+    check(hold.state.reinforcements.length === 1 && hold.state.reinforcements[0].waiting === 'hold'
+      && hold.state.reinforcements[0].turnsRemaining === 0,
+      '⑥-4 舰队在出征跃迁中 → hold 待命', J(hold.state.reinforcements));
+
+    const missing = R.deliverCompletedBuild(base, { ...item, replenishFor: '不存在的舰队' });
+    check(missing.state.cardLibrary.filter((x) => x === 'c2').length === base.cardLibrary.filter((x) => x === 'c2').length + 1,
+      '⑥-5 舰队已不存在 → 补给退回卡库');
   }
 
   // ==========================================================================
-  // [8] 手动核销（ADD_SHIP_TO_FLEET 同型）
+  // [7] 存档：replenishFrom 是可选字段；旧 lostShips 变成可选空位
   // ==========================================================================
-  console.log('\n[8] 手动编入同型舰 → lostShips 减 1');
+  console.log('\n[7] 存档往返 / 旧档兼容');
   {
-    const base = { ...docked(3), cardLibrary: ['h1', 'h1'] };
-    const st = buildFleets(base, [{ name: '甲队', ships: ['h1'], lostShips: ['h1', 'h1'] }]);
-    const fid = fleetIdOf(st, '甲队');
-    const after = D(st, { type: 'ADD_SHIP_TO_FLEET', fleetId: fid, shipId: 'h1' });
-    const f = after.fleets.find((x) => x.id === fid);
-    check(f.shipIds.filter((x) => x === 'h1').length === 2, '⑧-1 正常编入第二艘 h1');
-    check(eq(f.lostShips, ['h1']), '⑧-2 lostShips 划掉一份（避免重复补给）', J(f.lostShips));
-
-    const other = buildFleets({ ...docked(3), cardLibrary: ['c1'] }, [{ name: '甲队', ships: ['c1'], lostShips: ['c1'] }]);
-    const oid = fleetIdOf(other, '甲队');
-    const mismatch = D(other, { type: 'ADD_SHIP_TO_FLEET', fleetId: oid, shipId: 'h1' });
-    check(eq(mismatch, other), '⑧-3 卡库里没有的船：编不进也不动 lostShips', 'state changed');
-  }
-
-  // ==========================================================================
-  // [9] 存档 v11 往返 + v10 旧档兜底
-  // ==========================================================================
-  console.log('\n[9] 存档 v11 往返 / v10 旧档兜底');
-  {
-    check(SAVE_VERSION === 12, '⑨-1 SAVE_VERSION = 12（当前版本；本组继续回归 v11 战损补充）', String(SAVE_VERSION));
-    const init = createInitialGameState();
-    check(eq(init.reinforcements, []), '⑨-2 新开局 reinforcements = []', J(init.reinforcements));
-
-    const base = buildFleets(docked(3), [{ name: '甲队', ships: ['h1'], lostShips: ['h1', 'c2'] }]);
+    check(SAVE_VERSION === 12, '⑦-1 SAVE_VERSION 仍为 12（本改动不新增存档版本）', String(SAVE_VERSION));
+    const base = buildFleets(docked(3), [{ name: '甲队', ships: ['h1'], lostShips: ['r1', 'h1'] }]);
     const fid = fleetIdOf(base, '甲队');
     const st = {
       ...base,
-      buildQueue: [{ cardId: 'c2', active: false, turnsLeft: 1, cost: SY.buildCost('c2'), replenishFor: fid }],
-      reinforcements: [
-        { id: 'r1', fleetId: fid, cardIds: ['c2'], turnsRemaining: 2, waiting: 'travel' },
-        { id: 'r2', fleetId: fid, cardIds: ['h1'], turnsRemaining: 0, waiting: 'hold' },
+      buildQueue: [
+        { cardId: 'c2', active: true, turnsLeft: 1, cost: SY.buildCost('c2'), replenishFor: fid, replenishFrom: 'r1' },
       ],
+      reinforcements: [{ id: 'r1', fleetId: fid, cardIds: ['h2'], turnsRemaining: 2, waiting: 'travel' }],
     };
     const save = buildSaveData(st);
-    check('reinforcements' in save, '⑨-3 buildSaveData 写入 reinforcements');
     const round = stateFromSave(JSON.parse(JSON.stringify(save)));
-    check(eq(round.reinforcements, st.reinforcements), '⑨-4 往返后 reinforcements 一致', J(round.reinforcements));
-    check(eq(round.fleets, st.fleets), '⑨-5 往返后舰队（含 lostShips / 补单 replenishFor）一致');
-    check(eq(round.buildQueue, st.buildQueue), '⑨-6 往返后 queue 的 replenishFor 一致', J(round.buildQueue));
+    check(eq(round.buildQueue, st.buildQueue) && eq(round.fleets, st.fleets) && eq(round.reinforcements, st.reinforcements),
+      '⑦-2 buildQueue.replenishFrom / lostShips / reinforcements 往返一致');
 
-    // v10 旧档：没有 reinforcements，舰队也没有 lostShips
-    const v10 = JSON.parse(JSON.stringify(save));
-    v10.saveVersion = 10;
-    delete v10.reinforcements;
-    v10.fleets = v10.fleets.map((f) => {
-      const copy = { ...f };
-      delete copy.lostShips;
-      return copy;
-    });
-    const oldState = migrateSave(stateFromSave(v10));
-    check(eq(oldState.reinforcements, []), '⑨-7 v10 旧档 → reinforcements 兜底 []', J(oldState.reinforcements));
-    check(oldState.fleets.every((f) => eq(f.lostShips, [])), '⑨-8 v10 旧档 → 每支舰队 lostShips 兜底 []', J(oldState.fleets.map((f) => f.lostShips)));
+    const legacySave = JSON.parse(JSON.stringify(save));
+    legacySave.saveVersion = 10;
+    delete legacySave.reinforcements;
+    legacySave.fleets = legacySave.fleets.map((f) => { const c = { ...f }; delete c.lostShips; return c; });
+    legacySave.buildQueue = legacySave.buildQueue.map((it) => { const c = { ...it }; delete c.replenishFrom; return c; });
+    const oldState = migrateSave(stateFromSave(legacySave));
+    check(eq(oldState.reinforcements, []) && oldState.fleets.every((f) => eq(f.lostShips, []))
+      && oldState.buildQueue.length === 1 && oldState.buildQueue[0].replenishFrom === undefined,
+      '⑦-3 v10 旧档：reinforcements=[]、lostShips=[]；无 replenishFrom 的旧队列原样读入');
+
+    const oldView = R.replenishView(oldState, oldState.fleets[0].id);
+    check(oldView.ok === false && oldState.fleets.every((f) => f.lostShips.length === 0),
+      '⑦-4 旧档无 lostShips 时 gate 关闭（不凭空补位）');
+
+    // 旧档已有 lostShips（旧规则）→ 全部视为可自选空位
+    const legacyLost = { ...base, fleets: base.fleets.map((f) => (f.id === fid ? { ...f, lostShips: ['r1', 'h1'] } : f)) };
+    const legacyQuote = R.quoteReplenish(legacyLost, fid, [pick('r1', 'h2')]);
+    check(legacyQuote.ok, '⑦-5 旧 lostShips（缴获舰+可建造舰）直接变成自选空位，不按旧同型规则限制', legacyQuote.ok ? 'ok' : legacyQuote.reason);
   }
 
   // ==========================================================================
-  // [10] 源码级：派发点存在、没有死 action
+  // [8] 源码级：派发点/入口/类型/取消两处
   // ==========================================================================
-  console.log('\n[10] 源码级：TICK_REINFORCEMENTS 真的被派发 / 两个 action 都有接应');
+  console.log('\n[8] 源码断言');
   {
     const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
     const useTurn = read('src/hooks/useTurn.ts');
     const useGameState = read('src/hooks/useGameState.ts');
     const reducer = read('src/hooks/gameReducer.ts');
     const hangarTab = read('src/components/hangar/HangarTab.tsx');
-    const fleetList = read('src/components/hangar/FleetList.tsx');
+    const dialog = read('src/components/hangar/ReplenishDialog.tsx');
     const gameScreen = read('src/components/GameScreen.tsx');
     const app = read('src/App.tsx');
     const types = read('src/types/game.ts');
     const battleTypes = read('src/types/battle.ts');
     const shipyardSrc = read('src/lib/battle/shipyard.ts');
-    const save = read('src/lib/save.ts');
 
     check(/dispatch\(\{\s*type:\s*'TICK_REINFORCEMENTS'\s*\}\)/.test(useTurn),
-      '⑩-1 useTurn 里存在 dispatch({ type: \'TICK_REINFORCEMENTS\' })（不许"注释写了、派发漏了"）');
-    check(/type:\s*'REPLENISH_FLEET'/.test(useGameState),
-      '⑩-2 useGameState 派发 REPLENISH_FLEET（不是死 action）');
-    check(/case 'REPLENISH_FLEET'/.test(reducer) && /case 'TICK_REINFORCEMENTS'/.test(reducer),
-      '⑩-3 reducer 两个新 action 都有 case');
-    check(/deliverCompletedBuild\(/.test(useTurn) && /restoreLostShips\(/.test(useTurn),
-      '⑩-4 useTurn 接上了完工投递与取消退清单');
-    check(/replenishPlan\(/.test(hangarTab) && /onReplenish/.test(hangarTab),
-      '⑩-5 机库「补充」按钮读 replenishPlan（UI 不自己判）');
-    check(/reinforcements:\s*Reinforcement\[\]/.test(types) && /lostShips\?: ShipCardId\[\]/.test(battleTypes) && /replenishFor\?: string/.test(shipyardSrc),
-      '⑩-6 类型三处同步之一：GameState.reinforcements + BattleFleet.lostShips + BuildQueueItem.replenishFor 已声明');
-    check(/reinforcements:\s*prev\.reinforcements/.test(save) && /reinforcements:\s*d\.reinforcements \|\| \[\]/.test(save),
-      '⑩-7 存档三处同步：buildSaveData 写入 + stateFromSave 兜底');
-    check(/reinforcements:\s*\[\]/.test(reducer), '⑩-8 createInitialGameState 初始化 reinforcements = []');
+      '⑧-1 useTurn 里仍派发 TICK_REINFORCEMENTS');
+    check(/dispatch\(\{\s*type:\s*'REPLENISH_FLEET',\s*fleetId,\s*picks\s*\}\)/.test(useGameState),
+      '⑧-2 useGameState 按 picks 派发 REPLENISH_FLEET（不是旧的无参 action）');
+    check(/case 'REPLENISH_FLEET'/.test(reducer) && /quoteReplenish\(state, action\.fleetId, action\.picks\)/.test(reducer),
+      '⑧-3 reducer 的 REPLENISH_FLEET 以 quoteReplenish 为唯一判定');
+    check(/quoteReplenish\(state, fleetId, selectedPicks\)/.test(dialog) && /onConfirm\(quote\.orders/.test(dialog),
+      '⑧-4 机库补充弹窗确认前读 quoteReplenish（UI 不自己判）');
+    check(/replenishGate\(state, id\)/.test(hangarTab) && /ReplenishDialog/.test(hangarTab),
+      '⑧-5 HangarTab 的入口原因读 replenishGate；补充弹窗已接到挂载点');
+    check(/replenishFor\?: string/.test(shipyardSrc) && /replenishFrom\?: ShipCardId/.test(shipyardSrc),
+      '⑧-6 BuildQueueItem 同时有 replenishFor / replenishFrom');
+    check(/lostShips\?: ShipCardId\[\]/.test(battleTypes) && /type: 'REPLENISH_FLEET'; fleetId: string; picks: ReplenishPick\[\]/.test(types),
+      '⑧-7 BattleFleet.lostShips 与 REPLENISH_FLEET picks 类型已声明');
     check(/onReplenish=\{onReplenishFleet\}/.test(gameScreen) && /onReplenishFleet=\{replenishFleet\}/.test(app),
-      '⑩-9 动作真的接到界面：App → GameScreen → HangarTab（不是死 action）');
-    check(/onReplenish\(f\.id\)/.test(fleetList) && /补充/.test(fleetList),
-      '⑩-10 舰队条目里有「补充」按钮（onClick 派发 onReplenish）');
+      '⑧-8 App → GameScreen → HangarTab 的补充回调仍接上');
+    check(/onReplenish\(f\.id\)/.test(read('src/components/hangar/FleetList.tsx'))
+      && /onReplenish=\{openReplenish\}/.test(hangarTab) && /ReplenishDialog/.test(hangarTab),
+      '⑧-9 舰队条目的「补充」按钮仍存在，打开的是自选清单');
+    check(/replenishFrom \?\? item\.cardId/.test(useTurn) && /replenishFrom \?\? item\.cardId/.test(reducer),
+      '⑧-10 取消 / 拆坞两条恢复路径都使用 replenishFrom');
+    check(/const lostShips = lost\.length > 0 \? lost\.slice\(1\) : lost;/.test(reducer),
+      '⑧-11 手动编入任意舰按序核销一个空位（不再 indexOf 同型）');
+    check(/fleetCommittedCount\(state, fleetId\)/.test(read('src/lib/battle/hangar.ts'))
+      && /fleetCommittedCount\(state, fleetId\)/.test(read('src/lib/battle/replenish.ts')),
+      '⑧-12 fleetCommittedCount 是容量唯一口径的接入点已声明');
   }
 
-  console.log('\n=== 舰队战损补充验收结果 ===');
+  console.log('\n=== 舰队战损补充（全部自选）验收结果 ===');
   if (fails.length === 0) console.log('  全部通过 ✓');
   else { console.log('  ' + fails.length + ' 条失败 ✗'); process.exitCode = 1; }
 })().catch((e) => {

@@ -229,7 +229,13 @@ export function useTurn(
             head.gold += refund.gold;
             // ⚠ pushGoldLog 必须在金币改完之后调（它读当前金币当 balanceAfter）
             if (refund.gold) pushGoldLog(head, prev.turn, refund.gold, `取消建造（${shipBuildName(item.cardId)}）`);
-            if (item.replenishFor) fleetsAfterYard = restoreLostShips(fleetsAfterYard, item.replenishFor, [item.cardId]);
+            if (item.replenishFor) {
+              fleetsAfterYard = restoreLostShips(
+                fleetsAfterYard,
+                item.replenishFor,
+                [item.replenishFrom ?? item.cardId],
+              );
+            }
             buildCancelLogs.push({
               id: createUid('build'),
               turn: prev.turn,

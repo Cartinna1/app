@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { LayoutGrid, Layers, Hammer, Flag } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { GameState } from '@/types/game';
-import type { BattleFleet, ShipCardId } from '@/types/battle';
+import type { BattleFleet, ReplenishPick, ShipCardId } from '@/types/battle';
 import { BATTLE_CARDS } from '@/data/battle/cards';
 import {
   HANGAR_TAB_LABEL,
@@ -20,7 +20,7 @@ import { miningOverview } from '@/lib/mining/miningView';
 import type { HangarTabId } from '@/lib/battle/hangar';
 import { expeditionView } from '@/lib/battle/expedition';
 import { dockLevel } from '@/lib/battle/shipyard';
-import { fleetReplenishNote, replenishPlan } from '@/lib/battle/replenish';
+import { fleetReplenishNote, replenishGate } from '@/lib/battle/replenish';
 import HangarOverviewPanel from './HangarOverview';
 import MiningSection from './MiningSection';
 import LibraryPanel from './LibraryPanel';
@@ -28,6 +28,7 @@ import ShipyardPanel from './ShipyardPanel';
 import ShipSkillDetail from './ShipSkillDetail';
 import FleetList from './FleetList';
 import FleetEditor from './FleetEditor';
+import ReplenishDialog from './ReplenishDialog';
 
 // ============================================================================
 // 机库页签（V1.5 §8 船坞与造舰 / §10.1 机库 / 编队 / 防守标签 / 出征）
@@ -73,8 +74,8 @@ interface HangarTabProps {
   onEnqueueBuild: (cardId: ShipCardId) => void;
   /** 取消未开工的排队项：dispatch CANCEL_BUILD，入参是队列下标 */
   onCancelBuild: (index: number) => void;
-  /** 舰队战损补充（REPLENISH_FLEET）：校验 / 扣费 / 入队全在 reducer，UI 只传舰队 id */
-  onReplenish: (fleetId: string) => void;
+  /** 舰队战损补充（REPLENISH_FLEET）：按玩家选好的方案提交；校验/扣费/入队走 quoteReplenish */
+  onReplenish: (fleetId: string, picks: ReplenishPick[]) => void;
   // ===== 星产与开采（M1-C）：矿点区块的五个动作 =====
   /** ⚠ **不在此卖星产**（用户 2026-12-04 裁定：机库不做贩卖，统一去「贸易」页签） */
   onClaimMining: (nodeId: string, fleetId: string) => void;
@@ -174,6 +175,8 @@ function HangarTabBase({
   /** 正在改名的那支队 + 输入框内容 */
   const [renamingFleetId, setRenamingFleetId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  /** 当前打开「补充 · 自选补位」清单的舰队（null = 没打开） */
+  const [replenishFleetId, setReplenishFleetId] = useState<string | null>(null);
 
   const overview = useMemo(() => hangarOverview(state), [state]);
   // 矿点区块的渲染模型（M1-C）：判定与文案都在 lib，组件只渲染
@@ -217,19 +220,28 @@ function HangarTabBase({
   const deleteReason = useCallback((id: string) => reasonOf(id, canDeleteFleet), [reasonOf]);
   const toggleReason = useCallback((id: string) => reasonOf(id, canToggleDefending), [reasonOf]);
   /**
-   * 舰队补充的可用性与原因：**唯一判定 = lib/battle/replenish.replenishPlan**
-   * （reducer 的 REPLENISH_FLEET 守卫读同一份；UI 不自己判"有没有战损 / 够不够钱"）。
+   * 舰队补充入口的可用性与原因：**唯一判定 = lib/battle/replenish.replenishGate**
+   * （只判能不能打开自选清单；选哪艘、够不够钱由 ReplenishDialog 里的 quoteReplenish 判定）。
    * 空串 = 可以补充；非空 = 禁用原因（手机端行内显示，不只 title）。
    */
   const replenishReason = useCallback((id: string) => {
-    const plan = replenishPlan(state, id);
-    return plan.ok ? '' : plan.reason;
+    const gate = replenishGate(state, id);
+    return gate.ok ? '' : gate.reason || '';
   }, [state]);
   /** 每支舰队那一行灰字（`战损 3 艘待补充 · 补给在途 2 回合`；空串 = 不渲染） */
   const replenishNote = useCallback((id: string) => fleetReplenishNote(state, id), [state]);
-  const replenish = useCallback((fleetId: string) => {
-    onReplenish(fleetId);
-  }, [onReplenish]);
+  /** 点「补充」只是打开自选清单，此时还不 dispatch、不扣费 */
+  const openReplenish = useCallback((fleetId: string) => {
+    setReplenishFleetId(fleetId);
+  }, []);
+  const closeReplenish = useCallback(() => {
+    setReplenishFleetId(null);
+  }, []);
+  const submitReplenish = useCallback((picks: ReplenishPick[]) => {
+    if (!replenishFleetId) return;
+    onReplenish(replenishFleetId, picks);
+    setReplenishFleetId(null);
+  }, [replenishFleetId, onReplenish]);
   // 改名可用性与原因**不在这里再算一遍**：fleetRows 已经把 canRenameFleet 的结果落在
   // FleetRow.canRename / .renameReason 上（消除"同一判定两处派生"——用户 2026-08 报的
   // "改名怎么点都没反应"就是这条链上的重复派生造成的）。
@@ -483,7 +495,7 @@ function HangarTabBase({
               onToggleDefending={toggleDefending}
               deleteReason={deleteReason}
               toggleReason={toggleReason}
-              onReplenish={replenish}
+              onReplenish={openReplenish}
               replenishReason={replenishReason}
               replenishNote={replenishNote}
             />
@@ -505,6 +517,15 @@ function HangarTabBase({
             </p>
           )}
         </div>
+      ) : null}
+      {replenishFleetId ? (
+        <ReplenishDialog
+          key={replenishFleetId}
+          state={state}
+          fleetId={replenishFleetId}
+          onCancel={closeReplenish}
+          onConfirm={submitReplenish}
+        />
       ) : null}
     </div>
   );

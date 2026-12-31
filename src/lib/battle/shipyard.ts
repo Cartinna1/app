@@ -159,8 +159,11 @@ export interface BuildQueueItem {
   /** **这一项是给哪支舰队补的**（舰队 id；缺省 = 普通订单）。
    *  来源 = `REPLENISH_FLEET`（舰队战损补充，存档 v11）。完工时由
    *  `lib/battle/replenish.deliverCompletedBuild` 决定"立即入队 / 矿点运输 / 待命"，
-   *  而不是直接进卡库；取消 / 拆坞作废时把这张卡退回该队 `lostShips`。 */
+   *  而不是直接进卡库；取消 / 拆坞作废时把这条**原损失提醒**退回该队 `lostShips`。 */
   replenishFor?: string;
+  /** 这张补单核销掉的**原损失舰**（= 当时 `lostShips` 里的卡 id，不是玩家自选的 `cardId`）。
+   *  取消 / 拆坞作废时要用它恢复原来的战损提醒；旧订单没有该字段时回退用 `cardId`。 */
+  replenishFrom?: ShipCardId;
 }
 
 /** 建造队列的整体视图（UI 直接渲染） */
@@ -305,7 +308,7 @@ export function isEnemySeries(card: ShipCardDef): boolean {
 }
 
 /** 玩家能不能造这张卡（敌方系列 PvE 专属、衍生单位为 token —— 两者都不进卡库）。
- *  ⚠ 导出给 `lib/battle/replenish` 用（战损里"缴获的敌方战舰无法建造"那条跳过原因读它），
+ *  ⚠ 导出给 `lib/battle/replenish` 用（补位候选过滤读它：缴获舰只显示在战损提醒里，不能被选来建造），
  *    **仍是唯一判据**：`canBuild` / `shipyardView` 与舰队补充三处共用这一份。 */
 export function isBuildableCard(card: ShipCardDef): boolean {
   if (card.token) return false;
@@ -640,6 +643,7 @@ export function enqueueBuild(
   queue: BuildQueueItem[],
   cardId: ShipCardId,
   replenishFor?: string,
+  replenishFrom?: ShipCardId,
 ): { queue: BuildQueueItem[]; started: boolean } {
   const cost = buildCost(cardId, state.ships[0]?.colony);
   const full = {
@@ -656,6 +660,7 @@ export function enqueueBuild(
     cost: full,
     // 只在该项真的是补给时写字段（普通订单保持"没有这个键"的形状，存档里不会多一行 null）
     ...(replenishFor ? { replenishFor } : {}),
+    ...(replenishFor && replenishFrom ? { replenishFrom } : {}),
   };
   return { queue: [...queue, item], started };
 }

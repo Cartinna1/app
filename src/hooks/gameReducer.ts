@@ -54,7 +54,7 @@ import { canAddShip, canDeleteFleet, canRemoveShip, canRenameFleet, canToggleDef
 import {
   attributeLosses,
   defenseContributions,
-  replenishPlan,
+  quoteReplenish,
   restoreLostShips,
   splitByFleet,
   tickReinforcements,
@@ -479,11 +479,11 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       // ③ 每队编制上限 30 艘（唯一数值来源 data/battle/tuning.ts 的 fleetSize）
       // 三条都走同一份纯函数（机库 UI 的禁用提示读的就是它），reducer 不重写判定。
       if (!canAddShip(state, fleetId, shipId).ok) return state;
-      // 手动核销（用户 2026-12 口径）：这队战损里正好有同型 → 划掉一份，避免之后又补给一艘同型
-      // （否则"自己手动补了一艘"和"补给队列又补一艘"会重复）。
+      // 手动核销（全部自选口径）：任意一艘从卡库编入的舰都会补上一个空位 → 按战损先后核销
+      // 最早的一条提醒，**不再要求同型**（原损失舰只用于显示名字与小图，不限制补什么）。
+      // 否则「手动补上了、提醒还在」，以后还能再补一次。
       const lost = fleet.lostShips || [];
-      const hit = lost.indexOf(shipId);
-      const lostShips = hit >= 0 ? [...lost.slice(0, hit), ...lost.slice(hit + 1)] : lost;
+      const lostShips = lost.length > 0 ? lost.slice(1) : lost;
       return {
         ...state,
         fleets: state.fleets.map((f) => (
@@ -1227,9 +1227,10 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       const item = state.buildQueue[action.index];
       const refund = buildRefund(item);
       const buildQueue = state.buildQueue.filter((_x, i) => i !== action.index);
-      // 取消的是**补单** → 把这张卡退回该队 `lostShips`（否则这次战损就凭空消失了）
+      // 取消的是**补单** → 把该单核销掉的**原损失提醒**退回 `lostShips`
+      // （旧订单没有 replenishFrom 才回退 cardId；不能退回玩家自选的 cardId）。
       const fleets = item.replenishFor
-        ? restoreLostShips(state.fleets, item.replenishFor, [item.cardId])
+        ? restoreLostShips(state.fleets, item.replenishFor, [item.replenishFrom ?? item.cardId])
         : state.fleets;
       const ship = state.ships[0];
       // 星工实物**全额**退回实付原数（缺省 / 旧队列 = {}，不退也不崩）；金币/合金/原料比例仍按 refundFromPaid
@@ -1247,45 +1248,49 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       return { ...state, ships: [next, ...state.ships.slice(1)], buildQueue, fleets, starIndustry };
     }
 
-    // ==================== 舰队战损补充（saveVersion 11） ====================
-    // 判定唯一真值 = lib/battle/replenish.replenishPlan（机库「补充」按钮的可用性读的也是它）。
-    // 本分支只做"扣资源 + 逐张入队 + 从 lostShips 扣掉已入队的那些 + 写事件"。
+    // ==================== 舰队战损补充（全部自选口径） ====================
+    // 判定唯一真值 = lib/battle/replenish.quoteReplenish（与机库确认读同一份）。
+    // 每次战损只产生一个「待自选空位」：lostShips 只负责显示原损失是什么，不再限制补什么型号。
+    // 本分支只做"扣资源 + 逐张入队 + 按 fromLost 核销空位 + 写事件"。
     case 'REPLENISH_FLEET': {
       const fleet = state.fleets.find((f) => f.id === action.fleetId);
-      const plan = replenishPlan(state, action.fleetId);
-      if (!fleet || !plan.ok) {
-        return withEventLog(state, '舰队补充被拒', plan.ok ? '找不到这支队（可能已被删除）' : plan.reason);
+      const quote = quoteReplenish(state, action.fleetId, action.picks);
+      if (!fleet || !quote.ok) {
+        return withEventLog(state, '舰队补充被拒', quote.ok ? '找不到这支队（可能已被删除）' : quote.reason);
       }
       const ship = state.ships[0];
-      if (!ship) return state;                    // plan 已经挡住"没有母舰"，这里只是类型收窄
+      if (!ship) return state;                    // quote 已经挡住"没有母舰"，这里只是类型收窄
       // ① 扣费：走 lib/turn/resourceCost 的 payCost（与 ENQUEUE_BUILD 同一套，不另写扣费）。
       //    一次补多艘 → 汇总一条金币流水（逐艘记会把事件/流水刷爆）。
       const next: Mothership = { ...ship, materials: { ...(ship.materials || {}) } };
-      payCost(next, ship.colony, flattenCost(plan.cost));
-      if (plan.cost.gold) {
-        pushGoldLog(next, state.turn, -plan.cost.gold, `补充舰队（${fleet.name} ×${plan.enqueue.length} 艘）`);
+      payCost(next, ship.colony, flattenCost(quote.cost));
+      if (quote.cost.gold) {
+        pushGoldLog(next, state.turn, -quote.cost.gold, `补充舰队（${fleet.name} ×${quote.count} 艘）`);
       }
-      // 星工实物：replenishPlan 已按投影预算校验；这里按 plan 的聚合实扣一次（纯函数返回新对象）
-      const starIndustry = deductStarItems(state.starIndustry, plan.cost.starItems);
-      // ② 逐张入队，并打上 `replenishFor`（完工后由 useTurn 走补给投递，而不是直接进卡库）
+      // 星工实物：quoteReplenish 已按投影预算校验；这里按聚合实扣一次（纯函数返回新对象）
+      const starIndustry = deductStarItems(state.starIndustry, quote.cost.starItems);
+      // ② 逐张入队：打上 `replenishFor`（完工后走补给投递）与 `replenishFrom`（取消时恢复原战损提醒）
       const withShips: GameState = { ...state, ships: [next, ...state.ships.slice(1)], starIndustry };
       let queue = state.buildQueue;
-      for (const cardId of plan.enqueue) {
-        queue = enqueueBuild(withShips, queue, cardId, action.fleetId).queue;
+      for (const order of quote.orders) {
+        queue = enqueueBuild(withShips, queue, order.cardId, action.fleetId, order.fromLost).queue;
       }
-      // ③ 从 lostShips 里**按顺序**扣掉已入队的那几份（同型逐份；跳过的留在清单里下次再补）
+      // ③ 按 `fromLost` 核销对应的原损失提醒（与玩家选什么舰型无关；同型多份按份数扣）
       const budget = new Map<ShipCardId, number>();
-      for (const cardId of plan.enqueue) budget.set(cardId, (budget.get(cardId) || 0) + 1);
+      for (const order of quote.orders) budget.set(order.fromLost, (budget.get(order.fromLost) || 0) + 1);
       const fleets = state.fleets.map((f) => {
         if (f.id !== action.fleetId) return f;
         const keep: ShipCardId[] = [];
-        for (const cardId of f.lostShips || []) {
-          const left = budget.get(cardId) || 0;
-          if (left > 0) { budget.set(cardId, left - 1); continue; }
-          keep.push(cardId);
+        for (const lostId of f.lostShips || []) {
+          const left = budget.get(lostId) || 0;
+          if (left > 0) { budget.set(lostId, left - 1); continue; }
+          keep.push(lostId);
         }
         return { ...f, lostShips: keep };
       });
+      const selectedNames = quote.orders
+        .map((o) => getCardDef(o.cardId)?.name || o.cardId)
+        .join('、');
       return {
         ...withShips,
         buildQueue: queue,
@@ -1295,7 +1300,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
             id: createUid('replenish'),
             turn: state.turn,
             event: '舰队补充',
-            detail: `补充舰队：排队 ${plan.enqueue.length} 艘（跳过 ${plan.skipped.length} 艘）`,
+            detail: `补充舰队：自选补位 ${quote.count} 艘（${selectedNames}）`,
           },
           ...state.eventLog,
         ].slice(0, EVENT_LOG_LIMIT),

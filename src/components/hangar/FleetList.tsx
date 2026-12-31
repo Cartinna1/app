@@ -30,7 +30,7 @@ interface FleetListProps {
   /** 每支队"能不能做"的原因：由调用方调 hangar.ts 的纯函数取，这里只显示 */
   deleteReason: (fleetId: string) => string;
   toggleReason: (fleetId: string) => string;
-  /** 补充的禁用原因（空串 = 可以补；判定 = lib/battle/replenish.replenishPlan） */
+  /** 打开补充清单的禁用原因（空串 = 可以点；判定 = lib/battle/replenish.replenishGate） */
   replenishReason: (fleetId: string) => string;
   /** 战损 / 在途补给那行灰字（空串 = 不渲染；文案 = replenish.fleetReplenishNote） */
   replenishNote: (fleetId: string) => string;
@@ -128,7 +128,9 @@ function FleetListBase({
                   </span>
                 ) : null}
                 {f.capacityLeft === 0 ? (
-                  <span className="rounded border border-[#3a4767] px-1 text-[10px] text-slate-400">已编满</span>
+                  <span className="rounded border border-[#3a4767] px-1 text-[10px] text-slate-400">
+                    {f.inflight > 0 ? '舰位已预留' : '已编满'}
+                  </span>
                 ) : null}
               </div>
             )}
@@ -194,7 +196,7 @@ function FleetListBase({
                 删除
               </button>
               {/* 战损补充：**在「删除」旁边**（用户 2026-12 口径）。
-                  可用性 = replenishPlan（lib 唯一判定）；没有战损 / 开战中 / 在途 / 满编都会禁用并给原因。 */}
+                  是否可打开 = replenishGate（lib 唯一判定）；选什么舰 / 能不能造由弹窗的 quoteReplenish 判。 */}
               <button
                 type="button"
                 onClick={() => onReplenish(f.id)}
@@ -217,7 +219,9 @@ function FleetListBase({
               </p>
             ) : f.capacityLeft === 0 ? (
               <p className="mt-1.5 text-[11px] leading-relaxed text-amber-400">
-                已编满 {f.capacity} 艘 —— 先卸下一些才能再编入。
+                {f.inflight > 0
+                  ? `舰位已满：另有 ${f.inflight} 艘补给在途，已预留舰位 —— 等到货或取消补单。`
+                  : `已编满 ${f.capacity} 艘 —— 先卸下一些才能再编入。`}
               </p>
             ) : (
               <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">

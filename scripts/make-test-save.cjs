@@ -249,12 +249,12 @@ const path = require('path');
     const probeG6 = shipyardMod.canBuild(back, 'g6');
     console.log('  [spec] 橙卡可造：h7 ' + (probe7.ok ? '✓' : '✗ ' + probe7.reason) + ' ｜ g6 ' + (probeG6.ok ? '✓' : '✗ ' + probeG6.reason));
     for (const f of back.fleets) {
-      const plan = rp.replenishPlan(back, f.id);
+      const view = rp.replenishView(back, f.id);
       const lost = f.lostShips || [];
       if (lost.length > 0) {
-        console.log('  [spec] 「' + f.name + '」战损 ' + JSON.stringify(lost) + ' → 补充：'
-          + (plan.ok ? '可点（将补 ' + JSON.stringify(plan.enqueue) + '）' : '不可点：' + plan.reason));
-        if (plan.ok && plan.skipped && plan.skipped.length) console.log('      跳过：' + JSON.stringify(plan.skipped));
+        console.log('  [spec] 「' + f.name + '」战损提醒 ' + JSON.stringify(lost) + ' → 自选补位 '
+          + view.slots.length + ' 个空位；可选已解锁可建造舰 ' + view.candidates.length + ' 型'
+          + (view.ok ? '' : '（现在不能打开：' + view.reason + '）'));
       }
     }
     console.log('  [spec] 防守池 = ' + raids.raidDefensePool(back).length + ' 艘（不截断 30）｜掠夺队 ' + back.raid.raiders + ' 支 · 还剩 ' + back.raid.inTurns + ' 回合');

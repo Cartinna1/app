@@ -471,11 +471,19 @@ export interface BattleFleet {
   shipIds: ShipCardId[];
   /** 防守标签：带标签的舰队在殖民地被掠夺时合并进同一个部署池【V1.5 §10.2】 */
   defending: boolean;
-  /** **该队待补充的战损**（按损失发生顺序、可重复；缺省/空数组 = 没有战损）。
-   *  来源 = `END_BATTLE` 的精确归队（`BattleState.fleetContributions`），
-   *  消耗 = 舰队补充下单（REPLENISH_FLEET）与手动编入同型舰时的核销；
+  /** **该队尚未补位的战损提醒 / 空位**（按损失发生顺序、可重复；缺省/空数组 = 没有战损）。
+   *  来源 = `END_BATTLE` 的精确归队（`BattleState.fleetContributions`）。
+   *  每条只代表一个待自选补位的空位：卡 id 用于显示「战损的是什么舰 + 小图」，**不再限制补什么型号**。
+   *  消耗 = 任一补位下单（`REPLENISH_FLEET`）与手动编入任意舰时的核销；
    *  存档 v11 新增（旧档由 `lib/save.stateFromSave` 兜底成 `[]`）。 */
   lostShips?: ShipCardId[];
+}
+
+/** 一次「自选补位」：`fromLost` = 被核销的那条战损提醒（原损失舰），`cardId` = 玩家选的可建造舰。
+ *  同一 `fromLost` 可以出现多次（多艘同型战损 = 多个空位）。 */
+export interface ReplenishPick {
+  fromLost: ShipCardId;
+  cardId: ShipCardId;
 }
 
 /** 一场战斗的**战损归属**（运行期，不进存档）：某个来源舰队贡献了哪些舰（顺序 = 队内顺序）。

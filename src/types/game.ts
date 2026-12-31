@@ -9,6 +9,7 @@ import type {
   BattleRaidState,
   BattleState,
   PirateBossId,
+  ReplenishPick,
   ShipCardId,
 } from './battle';
 import type { MiningState, PlanetGoodId } from './mining';
@@ -562,10 +563,11 @@ export type GameAction =
   // 完工由 useTurn 每回合调 advanceQueue 写进 cardLibrary，**没有 REMOVE_BUILT 这类 action**。
   | { type: 'ENQUEUE_BUILD'; cardId: ShipCardId }
   | { type: 'CANCEL_BUILD'; index: number }
-  // ===== 舰队战损补充（saveVersion 11）=====
-  /** 把该队 `lostShips` 里"能造且买得起"的船逐张排进造船队列（校验 = lib/battle/replenish.replenishPlan，
-   *  与机库「补充」按钮的可用性同源）。被拒时**原样返回 state + 一条事件记录**，不静默失败。 */
-  | { type: 'REPLENISH_FLEET'; fleetId: string }
+  // ===== 舰队战损补充（saveVersion 11；全部自选口径）=====
+  /** 按玩家的自选方案补位：每个 `fromLost` 核销一条原战损提醒，每个 `cardId` 排进造船队列。
+   *  `picks` 允许只补一部分空位；校验/预算投影唯一真值 = lib/battle/replenish.quoteReplenish。
+   *  被拒时**原样返回 state + 一条事件记录**，不静默失败。 */
+  | { type: 'REPLENISH_FLEET'; fleetId: string; picks: ReplenishPick[] }
   /** 在途补给每回合推进（`travel` 倒计时 / `hold` 到货）。⚠ 由 `useTurn` 在每回合派发 ——
    *  check-replenish.cjs 用读源码正则断言那一行真的存在（AGENTS 记载过"注释写了、派发漏了"的事故）。 */
   | { type: 'TICK_REINFORCEMENTS' }

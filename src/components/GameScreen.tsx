@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import type { GameState, EventOption, ResourceChange, ChoiceEvent } from '@/types/game';
-import type { BattleAction, BattleFleet, PirateBossId, ShipCardId } from '@/types/battle';
+import type { BattleAction, BattleFleet, PirateBossId, ReplenishPick, ShipCardId } from '@/types/battle';
 import type { StarProductId, StarRecipeId } from '@/types/starTech';
 import type { StarTechActionFeedback } from '@/hooks/useStarTech';
 import { ALL_PLANET_GOOD_IDS } from '@/data/planetGoods';
@@ -185,8 +185,8 @@ interface GameScreenProps {
   // ===== 机库（V1.5 §10.1：卡库 / 舰队 / 编成）只接「机库」页签 =====
   /** 删除一支舰队（DELETE_BATTLE_FLEET；出征中的舰队由 reducer 守卫拦住） */
   onDeleteBattleFleet: (fleetId: string) => void;
-  /** 舰队战损补充（REPLENISH_FLEET；校验/扣费/入队全在 reducer 的 replenishPlan 链路里） */
-  onReplenishFleet: (fleetId: string) => void;
+  /** 舰队战损补充（REPLENISH_FLEET；按玩家自选方案，校验/扣费/入队走 quoteReplenish） */
+  onReplenishFleet: (fleetId: string, picks: ReplenishPick[]) => void;
   onRenameBattleFleet: (fleetId: string, name: string) => void;
   onAddShipToFleet: (fleetId: string, shipId: ShipCardId) => void;
   onRemoveShipFromFleet: (fleetId: string, shipId: ShipCardId) => void;
