@@ -33,6 +33,7 @@ import { getStarItemCount, isStarMaterialId } from '@/lib/starTech/inventory';
 import { getStarCodexBuildPlan, type StarCodexBuildPlan } from '@/lib/starTech/codexBuild';
 import { getStarLineView } from '@/lib/starTech/view';
 import type { StarLinePauseFlag, StarLineView } from '@/lib/starTech/view';
+import { getBuildingTurns } from '@/lib/colony/costs';
 import type { StarTechActionFeedback } from '@/hooks/useStarTech';
 import { AlertTriangle, Check, ChevronRight, Factory, Hammer, Landmark, Lock, Package, Users, Zap } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -88,6 +89,14 @@ const STAR_WAREHOUSE_CATEGORIES: WarehouseCategory[] = [
 ];
 
 const CODEX_TIERS: StarTier[] = [1, 2, 3];
+
+/** 「建造中」卡片的目标工期（唯一读法）：与 colonyTurn 的完工判定同源 = costs.getBuildingTurns，
+ *  含星球修正与育幼温室（B40）的 −1 回合减免；别再直接用 def.buildTurns，否则会出现
+ *  面板显示「6/8 回合」、实际第 7 回合就已完工的分叉。 */
+function getStarBuildingTargetTurns(gameState: GameState, def: BuildingDef): number {
+  const colony = gameState.ships[0]?.colony;
+  return colony ? getBuildingTurns(def, colony) : Math.max(1, def.buildTurns);
+}
 
 const TIER_META: Record<StarTier, { label: string; text: string; badge: string; border: string; dot: string }> = {
   1: {
@@ -372,7 +381,7 @@ function StarLineCard({
   const staffEnough = instance.assignedPop >= def.minPop;
 
   if (!active) {
-    const turns = Math.max(1, def.buildTurns);
+    const turns = getStarBuildingTargetTurns(gameState, def);
     const done = Math.min(Math.max(0, instance.buildProgress), turns);
     const buildPct = Math.min(100, Math.max(0, Math.round((done / turns) * 100)));
     return (
@@ -392,7 +401,7 @@ function StarLineCard({
               <div className="h-full rounded-full bg-amber-400/60" style={{ width: `${buildPct}%` }} />
             </div>
             <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
-              建造进度 {done}/{def.buildTurns} 回合。未完工前只读，不能选择配方或开工。
+              建造进度 {done}/{turns} 回合。未完工前只读，不能选择配方或开工。
             </p>
           </div>
         </div>
@@ -750,7 +759,7 @@ function StarLineCompactRow({
   const uid = instance.uid;
   const title = getLineEntryTitle(entry);
   if (!instance.active) {
-    const turns = Math.max(1, entry.def.buildTurns);
+    const turns = getStarBuildingTargetTurns(gameState, entry.def);
     const done = Math.min(Math.max(0, instance.buildProgress), turns);
     const buildPct = Math.min(100, Math.max(0, Math.round((done / turns) * 100)));
     return (

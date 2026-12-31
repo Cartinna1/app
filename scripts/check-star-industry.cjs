@@ -5725,6 +5725,16 @@ const WORKBOOK = {
     && s5aPanelSrc.includes('殖民 → 科研') && s5aPanelSrc.includes('殖民 → 建筑'),
   '无殖民地 / 无星工建筑 → 向导弹（殖民→科研 T47/T48… → 殖民→建筑 B45/B46…）；无 entries 不崩');
 
+  // 建造中卡片的目标工期：与 colonyTurn 完工判定同源（含星球修正 + 育幼温室 B40 的 −1 回合），
+  // 曾直接显示 def.buildTurns 的基线 → 面板分母偏大、实际提前一回合完工。
+  check(s5aPanelSrc.includes("import { getBuildingTurns } from '@/lib/colony/costs';")
+    && s5aPanelSrc.includes('function getStarBuildingTargetTurns(gameState: GameState, def: BuildingDef): number')
+    && s5aPanelSrc.includes('return colony ? getBuildingTurns(def, colony) : Math.max(1, def.buildTurns);')
+    && (s5aPanelSrc.match(/getStarBuildingTargetTurns\(/g) || []).length === 3
+    && !s5aPanelSrc.includes('Math.max(1, entry.def.buildTurns)')
+    && s5aPanelSrc.includes('建造进度 {done}/{turns} 回合'),
+  '建造中卡片（详细卡/紧凑行）的目标工期走 costs.getBuildingTurns（含育幼温室 B40 减免），不再直接显示 def.buildTurns');
+
   // 生产线卡片：顺序、编号、岗位、耗电、三门模式、配方、进度、投入、状态、产出
   check(s5aPanelSrc.includes('indexed.sort((a, b) => STAR_BUILDING_IDS.indexOf(a.defId) - STAR_BUILDING_IDS.indexOf(b.defId));')
     && s5aPanelSrc.includes('const ordinal = (seen[defId] ?? 0) + 1;')
