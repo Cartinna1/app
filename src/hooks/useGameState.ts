@@ -82,7 +82,7 @@ export function useGameState() {
   );
   const { takeLoan, repayLoan } = useLoan(gameState, dispatch);
   const { travelToNode, buySpecialty, sellSpecialty, exploreFaction, investFaction, gatherIntel, acceptContract, completeContract, blackMarketBuy, sellStarProduct } = useTrade(gameState, dispatch, hasUnresolvedEventGuard);
-  const { starSetRecipe, starStartBatch, starStopLine, starStopAll } = useStarTech(dispatch);
+  const { starSetRecipe, starStartBatch, starSetLineMode, starStopLine, starStopAll } = useStarTech(gameState, dispatch);
   const { autoSave, hasSave, loadSave, exportSave, importSave, resetGame } = useSave(gameState, dispatch);
   /**
    * 读档 / 导入存档成功 → 顺手清掉事件结果卡。
@@ -549,6 +549,7 @@ export function useGameState() {
     // 星工制造产线（阶段5A：稳定 action，StarTechPanel 用）
     starSetRecipe,
     starStartBatch,
+    starSetLineMode,
     starStopLine,
     starStopAll,
 

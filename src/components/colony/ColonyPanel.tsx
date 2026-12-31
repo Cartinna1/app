@@ -15,11 +15,11 @@ import { dockStaffStatuses, dockStaffText } from '@/lib/battle/shipyard';
 import { getLeaderDef, getLeaderUpgradeCost, getRecruitRollCost } from '@/data/colony/leaders';
 import { computeColonyEconomy, computeColonyPower, getBuildingSourceBreakdown, mergePowerEntries } from '@/lib/colony/economy';
 import { getRecruitCapPerTurn, hasBlackoutImmunity, getResearchTargetTurns } from '@/lib/colony/colonyTurn';
-import { getEffectiveMaxCount, getEffectiveMaxPop, getBuildingCostProfile, getRecruitCostPerPop, RECRUIT_BASE_COST } from '@/lib/colony/costs';
+import { getEffectiveMaxCount, getEffectiveMaxPop, getBuildingCostProfile, getRecruitCostPerPop, getFullStaffingPlan, RECRUIT_BASE_COST } from '@/lib/colony/costs';
 import { starUpkeepView, getBuildingArtSrc } from '@/lib/colony/starBuildings';
 import { getPlanetGoodName } from '@/data/planetGoods';
 import { MATERIAL_NAME_MAP } from '@/data/materialNames';
-import { canAffordStarItems, firstMissingStarItems, formatStarItemCost, formatStarItemCostWithTier, getStarItemNeeds, getStarRecipeName } from '@/lib/starTech/inventory';
+import { canAffordStarItems, firstMissingStarItems, formatStarItemCost, getStarItemNeeds } from '@/lib/starTech/inventory';
 import { UNLOCK_COST } from '@/hooks/colony/useColonyBase';
 import { EXPEDITION_UNLOCK_COUNT } from '@/data/colony/expeditions';
 import { getThumbPath } from '@/lib/assetThumb';
@@ -29,6 +29,7 @@ import ExpeditionPanel from './ExpeditionPanel';
 import GalleryPanel from './GalleryPanel';
 import FeedbackMessage from '../FeedbackMessage';
 import StarArt from '../starTech/StarArt';
+import { StarItemNeedChip } from '../starTech/StarItemGuide';
 
 // ==================== 辅助函数 ====================
 
@@ -134,9 +135,7 @@ function StarItemNeedList({ industry, cost, label }: { industry: StarIndustrySta
     <>
       <span className="text-xs text-slate-500 self-center">{label}</span>
       {rows.map((row) => (
-        <span key={row.id} className={row.missing > 0 ? 'text-red-400' : 'text-cyan-300'}>
-          {getStarRecipeName(row.id)} {row.have}/{row.need}{row.missing > 0 ? ' (不足)' : ' ✓'}
-        </span>
+        <StarItemNeedChip key={row.id} line={row} />
       ))}
     </>
   );
@@ -230,6 +229,7 @@ function ColonyPanel(props: ColonyPanelProps) {
   // 提前计算活跃建筑的合并视图（必须在条件 return 之前，hooks 顺序不能变）
   const liveBuildings = useMemo(() => (colony?.buildings || []).filter((b: any) => b.active), [colony?.buildings]);
   const pendingBuildings = useMemo(() => (colony?.buildings || []).filter((b: any) => !b.active), [colony?.buildings]);
+  const fullStaffingPlan = colony ? getFullStaffingPlan(colony) : null;
 
   // 计算每个建筑的显示编号（同类建筑按索引01/02...）
   const buildingNumbers = useMemo(() => {
@@ -855,8 +855,29 @@ function ColonyPanel(props: ColonyPanelProps) {
 
           {/* 人口分配（单独显示每个建筑实例） */}
           <div className="bg-slate-900/60 border border-slate-700 rounded-xl p-4">
-            <h4 className="font-bold text-slate-200 mb-3">分配人口到建筑</h4>
-            <p className="text-sm text-slate-400 mb-2">空闲人口: <span className="text-cyan-400 font-bold">{colony.population.available}</span></p>
+            <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h4 className="font-bold text-slate-200">分配人口到建筑</h4>
+                <p className="mt-0.5 text-sm text-slate-400">空闲人口: <span className="text-cyan-400 font-bold">{colony.population.available}</span></p>
+              </div>
+              <button
+                type="button"
+                disabled={!fullStaffingPlan?.ok}
+                title={fullStaffingPlan?.ok ? '按建筑列表顺序，用空闲人口依次把建筑尽量填满（不会减少已有人口）' : fullStaffingPlan?.reason}
+                onClick={() => {
+                  if (!fullStaffingPlan?.ok) return;
+                  for (const item of fullStaffingPlan.assignments) onAssignPop(item.uid, item.target);
+                  showMsg(`一键满员：已分配 ${fullStaffingPlan.totalAdded} 人${fullStaffingPlan.remaining > 0 ? `，仍剩 ${fullStaffingPlan.remaining} 空闲` : ''}`, 'success');
+                }}
+                className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5 text-xs font-bold text-cyan-200 transition-colors hover:enabled:border-cyan-400/50 hover:enabled:bg-cyan-500/20 disabled:cursor-not-allowed disabled:border-slate-700 disabled:bg-slate-800/50 disabled:text-slate-600"
+              >
+                <Users size={14} aria-hidden="true" />
+                一键满员
+              </button>
+            </div>
+            {fullStaffingPlan && !fullStaffingPlan.ok && (
+              <p className="mb-2 text-[11px] leading-relaxed text-slate-500">{fullStaffingPlan.reason}</p>
+            )}
             {/* 分类过滤 */}
             <div className="flex flex-wrap gap-1 mb-3">
               {['all','housing','food','alloy','stardust','trade','material','functional','shipyard','power','starTech'].map((cat) => (
@@ -879,13 +900,13 @@ function ColonyPanel(props: ColonyPanelProps) {
               const extended = effMax > def.maxPop;
               const num = buildingNumbers[inst.uid] || '01';
               return (
-                <div key={inst.uid} className="flex items-center justify-between bg-slate-800/60 rounded-lg p-3 mb-2">
-                  <div>
+                <div key={inst.uid} className="flex flex-wrap items-center justify-between gap-2 bg-slate-800/60 rounded-lg p-3 mb-2">
+                  <div className="min-w-0">
                     <span className={`text-sm ${CAT_COLORS[def.category] || 'text-slate-500'} px-1 py-0.5 rounded mr-1`}>{CAT_LABELS[def.category]}</span>
                     <span className="text-sm text-slate-200">{def.name}{num}</span>
                     <span className="text-sm text-slate-500 ml-2">({def.minPop > 0 ? `${def.minPop}-` : '0-'}{effMax}人{extended ? <span className="text-amber-400"> 领袖+{(effMax-def.maxPop)}</span> : ''})</span>
                   </div>
-                  <div className="flex items-center gap-1">
+                  <div className="ml-auto flex shrink-0 items-center gap-1">
                     <input type="text" inputMode="numeric" pattern="[0-9]*" min={0} max={effMax} value={inst.assignedPop}
                       onChange={(e) => {
                         const raw = e.target.value.replace(/[^0-9]/g, '');
@@ -1179,14 +1200,21 @@ function ColonyPanel(props: ColonyPanelProps) {
                           if (!cost) return null;
                           const affordable = canAffordStarItems(starIndustry, cost);
                           const missing = firstMissingStarItems(starIndustry, cost);
+                          const rows = getStarItemNeeds(starIndustry, cost);
                           return (
-                            <button onClick={() => {
-                              if (!affordable) { showMsg(missing || '星工库存不足', 'error'); return; }
-                              const r = onUpgradeLeader(i); showMsg(r.message, r.success ? 'success' : 'error');
-                            }} disabled={!affordable}
-                              className="w-full whitespace-normal rounded bg-yellow-700 px-3 py-1.5 text-left text-sm font-bold leading-snug hover:bg-yellow-600 disabled:bg-slate-700 md:ml-2 md:w-auto md:flex-shrink-0 md:text-center">
-                              升级（{formatStarItemCostWithTier(cost)}）
-                            </button>
+                            <div className="flex w-full flex-col gap-1.5 md:ml-2 md:w-auto md:flex-shrink-0 md:items-end">
+                              <div className="flex flex-wrap gap-1 md:justify-end">
+                                {rows.map((row) => <StarItemNeedChip key={row.id} line={row} />)}
+                              </div>
+                              <button onClick={() => {
+                                if (!affordable) { showMsg(missing || '星工库存不足', 'error'); return; }
+                                const r = onUpgradeLeader(i); showMsg(r.message, r.success ? 'success' : 'error');
+                              }} disabled={!affordable}
+                                title={!affordable ? (missing ?? undefined) : undefined}
+                                className="w-full whitespace-normal rounded-lg border border-amber-400/30 bg-amber-600/85 px-3 py-1.5 text-center text-sm font-bold leading-snug text-white transition-colors hover:enabled:bg-amber-500 disabled:cursor-not-allowed disabled:border-slate-700 disabled:bg-slate-700 md:w-auto md:min-w-[96px]">
+                                升级
+                              </button>
+                            </div>
                           );
                         })()}
                       </div>

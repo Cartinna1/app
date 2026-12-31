@@ -36,6 +36,62 @@ export function getEffectiveMaxPop(defId: string, colony: Colony): number {
   return effMax;
 }
 
+/** 一个建筑在全殖民地「一键满员」中的分配结果（target = 分配后的总入驻人数）。 */
+export interface FullStaffingAssignment {
+  uid: string;
+  target: number;
+  added: number;
+}
+
+export type FullStaffingPlan =
+  | {
+      ok: true;
+      assignments: FullStaffingAssignment[];
+      totalAdded: number;
+      remaining: number;
+    }
+  | { ok: false; reason: string };
+
+/**
+ * 全殖民地「一键满员」的唯一判定（纯函数）。
+ *   · 只增不减：保留所有建筑现有入驻人口；
+ *   · 按 colony.buildings 顺序依次尽量补到实际上限（含领袖扩展），空闲人口用完即停；
+ *   · 不会把某建筑分配到「>0 但低于 minPop」的非法人数：若剩余人口不足以让它达到 minPop，就跳过它继续看后面的建筑。
+ * 不修改 colony；返回值仅描述目标，由调用方走既有 assignPop 逐项落库（同一套校验）。
+ */
+export function getFullStaffingPlan(colony: Colony): FullStaffingPlan {
+  const available = Math.max(0, colony.population.available || 0);
+  if (available <= 0) return { ok: false, reason: '没有空闲人口可分配' };
+
+  let remaining = available;
+  let hadRoom = false;
+  const assignments: FullStaffingAssignment[] = [];
+  for (const inst of colony.buildings) {
+    if (!inst.active) continue;
+    const def = getBuildingDef(inst.defId);
+    if (!def || def.maxPop <= 0) continue;
+    const effMax = getEffectiveMaxPop(inst.defId, colony);
+    const assigned = inst.assignedPop || 0;
+    if (assigned >= effMax) continue;
+    hadRoom = true;
+    if (remaining <= 0) break;
+    const target = Math.min(effMax, assigned + remaining);
+    if (target > 0 && target < def.minPop) continue;
+    const added = target - assigned;
+    if (added <= 0) continue;
+    assignments.push({ uid: inst.uid, target, added });
+    remaining -= added;
+  }
+
+  if (assignments.length === 0) {
+    return {
+      ok: false,
+      reason: hadRoom ? '空闲人口不足以让任何未满员建筑达到最低入驻人数' : '所有建筑都已满员',
+    };
+  }
+  return { ok: true, assignments, totalAdded: available - remaining, remaining };
+}
+
 /** 建筑实际造价倍率（星球造价倍率 × 领袖减免 × 星产建筑减免；下限 0.1，与结算一致） */
 export function getBuildingCostMult(defId: string, colony: Colony): number {
   const planet = colony.planetType ? ALL_PLANETS.find((p) => p.id === colony.planetType) : null;

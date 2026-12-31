@@ -121,6 +121,7 @@ function App() {
   sellStarProduct,
   starSetRecipe,
   starStartBatch,
+  starSetLineMode,
   starStopLine,
   starStopAll,
     // 机库（V1.5 §10.1）：卡库 / 舰队 / 编成
@@ -256,6 +257,7 @@ function App() {
           onSellStarProduct={sellStarProduct}
           onStarSetRecipe={starSetRecipe}
           onStarStartBatch={starStartBatch}
+          onStarSetLineMode={starSetLineMode}
           onStarStopLine={starStopLine}
           onStarStopAll={starStopAll}
           onDeleteBattleFleet={deleteBattleFleet}

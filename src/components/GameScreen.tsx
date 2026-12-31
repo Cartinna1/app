@@ -177,6 +177,7 @@ interface GameScreenProps {
   // ===== 星工制造（阶段5A：生产线动作，全部来自 useStableActions 的稳定引用） =====
   onStarSetRecipe: (uid: string, recipeId: StarRecipeId) => StarTechActionFeedback;
   onStarStartBatch: (uid: string, recipeId: StarRecipeId, mode: 'single' | 'continuous') => StarTechActionFeedback;
+  onStarSetLineMode: (uid: string, mode: 'single' | 'continuous') => StarTechActionFeedback;
   onStarStopLine: (uid: string) => StarTechActionFeedback;
   onStarStopAll: () => StarTechActionFeedback;
   /** 星工出口（阶段5B2：稳定 action = useStableActions 的 sellStarProduct） */
@@ -310,6 +311,7 @@ export default function GameScreen({
   onStartMiningRescue,
   onStarSetRecipe,
   onStarStartBatch,
+  onStarSetLineMode,
   onStarStopLine,
   onStarStopAll,
   onSellStarProduct,
@@ -714,6 +716,7 @@ export default function GameScreen({
               gameState={gameState}
               onSetRecipe={onStarSetRecipe}
               onStartBatch={onStarStartBatch}
+              onSetLineMode={onStarSetLineMode}
               onStopLine={onStarStopLine}
               onStopAll={onStarStopAll}
             />

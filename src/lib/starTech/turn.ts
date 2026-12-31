@@ -148,6 +148,33 @@ export function starStartBatch(
   return { ok: true, state: next };
 }
 
+/**
+ * 在制批次进行中切换「单批 / 连产」排程模式：只改线的 mode，不碰 batch / 进度 / recipeId，
+ * 也不重新扣料或开工。当前批完成后的去向由 processStarIndustryTurn 按新 mode 处理：
+ *   · single   → 当前批完成后 mode 回 stop，不再开下一批；
+ *   · continuous → 当前批完成后尝试自动连下一批（仍走完整开工门与供电门）。
+ * 无在制批次时走 starStartBatch 的正常开工流程，不在本函数里制造“等待中的单批”状态。
+ */
+export function starSetLineMode(
+  state: GameState,
+  uid: string,
+  mode: 'single' | 'continuous',
+): StarActionResult {
+  const instance = state.ships[0]?.colony?.buildings.find((building) => building.uid === uid);
+  if (!instance) return { ok: false, state, reason: '找不到对应的星工建筑' };
+  const buildingDef = getStarBuildingDef(instance.defId);
+  if (!buildingDef) return { ok: false, state, reason: '该建筑不是星工建筑' };
+  const line = state.starIndustry.lines[uid];
+  if (!line || !line.batch) {
+    return { ok: false, state, reason: '当前没有在制批次，不能切换排程模式' };
+  }
+  if (line.mode === mode) return { ok: true, state };
+
+  const industry = cloneStarIndustryState(state.starIndustry);
+  industry.lines[uid] = { ...industry.lines[uid], mode };
+  return { ok: true, state: { ...state, starIndustry: industry } };
+}
+
 /** 温和停机（幂等）：mode → stop，保留 recipeId 与 batch（不退款、不清进度）。 */
 export function starStopLine(state: GameState, uid: string): StarActionResult {
   const line = state.starIndustry.lines[uid];

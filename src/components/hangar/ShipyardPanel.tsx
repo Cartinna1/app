@@ -7,6 +7,8 @@ import { getBuildingCostProfile } from '@/lib/colony/costs';
 import { getMaterialName } from '@/data/materialNames';
 import ShipCard from '@/components/ship/ShipCard';
 import SeriesChipRow from './SeriesChipRow';
+import { getStarItemNeeds } from '@/lib/starTech/inventory';
+import { StarItemNeedChip } from '@/components/starTech/StarItemGuide';
 
 // ============================================================================
 // 机库 · 船坞面板（V1.5 §8「殖民地建筑与战舰生产」/ §9「战舰科技树」）
@@ -286,7 +288,14 @@ function ShipyardPanelBase({ state, onSelect, onBuild, onCancelBuild }: Shipyard
       ) : (
         <div className="mt-1.5 space-y-1.5">
           {visibleCards.map((card) => (
-            <ShipyardCardLine key={card.id} card={card} selected={selectedId === card.id} onSelect={pick} onBuild={onBuild} />
+            <ShipyardCardLine
+              key={card.id}
+              card={card}
+              starIndustry={state.starIndustry}
+              selected={selectedId === card.id}
+              onSelect={pick}
+              onBuild={onBuild}
+            />
           ))}
         </div>
       )}
@@ -328,16 +337,19 @@ function ShipyardSkillLine({ text }: { text: string }) {
 /** 可造卡的一行（**不与卡库卡片共用**：这里要显示造价、所需船坞、所需科技与不能造的原因） */
 function ShipyardCardLine({
   card,
+  starIndustry,
   selected,
   onSelect,
   onBuild,
 }: {
   card: ShipyardCardRow;
+  starIndustry: GameState['starIndustry'];
   selected: boolean;
   onSelect: (cardId: string) => void;
   onBuild: (cardId: string) => void;
 }) {
-  const costText = formatBuildCost(card.price);
+  const starRows = getStarItemNeeds(starIndustry, card.price.starItems ?? {});
+  const costText = formatBuildCost({ ...card.price, starItems: {} });
   return (
     /* ⚠ 手机端**竖排**（卡面在上、建造信息在下）—— 用户 2026-08 截图实证：
        原来"卡面(封顶 280px) + 信息列"并排，390 宽下行内只有 330px ⇒ 信息列只剩 **42px**，
@@ -371,8 +383,15 @@ function ShipyardCardLine({
       </div>
 
       <div className="min-w-0 flex-1">
-        <p className="text-[11px] leading-relaxed text-slate-300">
-          造价 {costText} · 工期 {card.turns} 回合
+        <p className="flex flex-wrap items-center gap-x-1 gap-y-1 text-[11px] leading-relaxed text-slate-300">
+          <span>造价 {costText}</span>
+          {starRows.length > 0 && (
+            <>
+              <span className="text-slate-500">+</span>
+              {starRows.map((row) => <StarItemNeedChip key={row.id} line={row} />)}
+            </>
+          )}
+          <span>· 工期 {card.turns} 回合</span>
         </p>
         <p className="mt-0.5 text-[10.5px] leading-relaxed text-slate-500">
           需要 {dockLevelText(card.dockLevel)}

@@ -165,8 +165,8 @@ export const MODULE_DEFINITIONS: ModuleDefinition[] = [
     costAlloy: 400,
     costStardust: 50,
     effectType: 'manual',
-    cooldown: 5,
-    effectDescription: '消耗30星尘 → 所有产品和原料数量翻倍（冷却5回合）',
+    cooldown: 15,
+    effectDescription: '消耗30星尘 → 所有产品和原料数量翻倍（冷却15回合）',
     manualCost: { stardust: 30 },
     // 产出是"复制现有库存"，不是固定数值，故不走 manualGain（效果在 useModule 内实现）
   },

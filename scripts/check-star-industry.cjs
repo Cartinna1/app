@@ -4857,11 +4857,13 @@ const WORKBOOK = {
   check(s4LeaderCostIdx >= 0
     && s4LeaderPanelSrc.indexOf('canAffordStarItems(starIndustry, cost)', s4LeaderCostIdx) > s4LeaderCostIdx
     && s4LeaderPanelSrc.indexOf('firstMissingStarItems(starIndustry, cost)', s4LeaderCostIdx) > s4LeaderCostIdx
-    && s4LeaderPanelSrc.indexOf('formatStarItemCostWithTier(cost)', s4LeaderCostIdx) > s4LeaderCostIdx
-    && s4LeaderPanelSrc.includes('升级（{formatStarItemCostWithTier(cost)}）')
+    && s4LeaderPanelSrc.indexOf('const rows = getStarItemNeeds(starIndustry, cost);', s4LeaderCostIdx) > s4LeaderCostIdx
+    && s4LeaderPanelSrc.indexOf('<StarItemNeedChip key={row.id} line={row} />', s4LeaderCostIdx) > s4LeaderCostIdx
+    && s4LeaderPanelSrc.slice(s4LeaderCostIdx, s4LeaderCostIdx + 2400).includes('升级')
+    && !s4LeaderPanelSrc.slice(s4LeaderCostIdx, s4LeaderCostIdx + 2400).includes('formatStarItemCostWithTier(cost)')
     && !/formatCost\(cost\)/.test(s4LeaderPanelSrc)
     && !/from '@\/lib\/turn\/resourceCost'/.test(s4LeaderPanelSrc),
-  'ColonyPanel 领袖升级按钮：getLeaderUpgradeCost(l.id,l.level)、starIndustry 判足/缺料原因、formatStarItemCostWithTier 显示（带一二阶星工制品指引）；旧 formatCost(cost) 与 resourceCost import 已移除');
+  'ColonyPanel 领袖升级费用：getLeaderUpgradeCost(l.id,l.level)、starIndustry 判足/缺料原因、getStarItemNeeds + StarItemNeedChip 逐项显示（可点开获取指引）；旧 formatCost(cost) 与 resourceCost import 已移除');
 
   // --------------------------------------------------------------------------
   console.log('\n[24] 阶段4A · 造舰扣减 / 取消 / 拆坞作废 / 旧队列兼容');
@@ -5575,37 +5577,41 @@ const WORKBOOK = {
   'useStarTech：getStarStartGate + 四个纯函数别名导入（turn.ts 的 starSetRecipe/starStartBatch/starStopLine/starStopAll）');
 
   const s5aStartCallbackStart = s5aHookSrc.indexOf('const starStartBatch = useCallback(');
-  const s5aStartCallbackEnd = s5aHookSrc.indexOf('const starStopLine = useCallback(', s5aStartCallbackStart);
+  const s5aStartCallbackEnd = s5aHookSrc.indexOf('const starSetLineMode = useCallback(', s5aStartCallbackStart);
   const s5aStartCallbackSrc = s5aStartCallbackStart >= 0
     ? s5aHookSrc.slice(s5aStartCallbackStart, s5aStartCallbackEnd)
     : '';
   const s5aGatePos = s5aStartCallbackSrc.indexOf('getStarStartGate(prev, uid, recipeId, mode)');
   const s5aStartApplyPos = s5aStartCallbackSrc.indexOf('applyStarStartBatch(prev, uid, recipeId, mode)');
   check(s5aGatePos >= 0 && s5aStartApplyPos > s5aGatePos
-    && /if \(!gate\.ok\) \{[\s\S]{0,180}?result = \{ success: false, message: gate\.reason \};[\s\S]{0,80}?return prev;[\s\S]{0,80}?\}/.test(s5aStartCallbackSrc),
-  'hook.starStartBatch：FUNCTIONAL_UPDATE updater 内先 getStarStartGate(prev, uid, recipeId, mode)，失败原样返回 prev + gate.reason，通过后才调 applyStarStartBatch');
-  check(/if \(!applied\.ok\) \{[\s\S]{0,140}?result = \{ success: false, message: applied\.reason \};/.test(s5aStartCallbackSrc)
-    && /result = \{[\s\S]{0,180}?success: true,[\s\S]{0,220}?已开始(?:连产|单批)/.test(s5aStartCallbackSrc),
-  'hook.starStartBatch：纯函数失败用 applied.reason、成功 message 区分单批/连产；不把无电门的纯函数当最终门');
-  check((s5aHookSrc.match(/useCallback\(/g) || []).length === 4
-    && (s5aHookSrc.match(/\[dispatch\]/g) || []).length === 4,
-  'useStarTech 四个 action 全部 useCallback([dispatch])（逐项计数 4/4）');
+    && /if \(!gate\.ok\) return \{ success: false, message: gate\.reason \};/.test(s5aStartCallbackSrc)
+    && /if \(!applied\.ok\) return \{ success: false, message: applied\.reason \};/.test(s5aStartCallbackSrc)
+    && s5aStartCallbackSrc.includes('const latestGate = getStarStartGate(cur, uid, recipeId, mode);')
+    && s5aStartCallbackSrc.includes('const latest = applyStarStartBatch(cur, uid, recipeId, mode);'),
+  'hook.starStartBatch：dispatch 前用当前 state 同步预演 getStarStartGate(prev…)+applyStarStartBatch(prev…) 生成回执；updater 内对 cur 再过供电门/纯函数重验后落状态（避免异步 updater 造成误报失败或重复开工）');
+  check(/success: true,[\s\S]{0,240}?已开始(?:连产|单批)/.test(s5aStartCallbackSrc),
+  'hook.starStartBatch：成功 message 区分单批/连产；失败回执取 gate.reason / applied.reason（不再读 dispatch updater 里的事后变量）');
+  check((s5aHookSrc.match(/useCallback\(/g) || []).length === 5
+    && (s5aHookSrc.match(/\[dispatch\]/g) || []).length === 5,
+  'useStarTech 五个 action（含 starSetLineMode）全部 useCallback([dispatch])（逐项计数 5/5）');
   check(/已全部停机（当前批完成后生效）/.test(s5aHookSrc)
     && /已选择配方「\$\{getStarRecipeName\(recipeId\)\}」/.test(s5aHookSrc)
     && /已开始单批：「\$\{getStarRecipeName\(recipeId\)\}」/.test(s5aHookSrc)
-    && /已停机（当前批完成后生效）/.test(s5aHookSrc),
-  'useStarTech 成功回执：选择配方/单批/连产只给中文配方名，停机 / 全部停机（当前批完成后生效），失败回执取纯函数 reason');
+    && /已停机：当前批完成后生效/.test(s5aHookSrc)
+    && /已改为单批：当前批完成后停机/.test(s5aHookSrc)
+    && /已改为连产：当前批完成后继续/.test(s5aHookSrc),
+  'useStarTech 成功回执：选择配方/单批/连产只给中文配方名；停机 / 全部停机 / 在制切换单批·连产都给明确中文反馈，失败回执取纯函数 reason');
 
   check(/import \{ useStarTech \} from '\.\/useStarTech';/.test(gameStateSrc)
-    && /const \{ starSetRecipe, starStartBatch, starStopLine, starStopAll \} = useStarTech\(dispatch\);/.test(gameStateSrc),
-  'useGameState：import useStarTech，并从 useStarTech(dispatch) 解构四个 action');
+    && /const \{ starSetRecipe, starStartBatch, starSetLineMode, starStopLine, starStopAll \} = useStarTech\(gameState, dispatch\);/.test(gameStateSrc),
+  'useGameState：import useStarTech，并从 useStarTech(gameState, dispatch) 解构五个 action（useStarTech 用 stateRef 读最新 state 做同步回执）');
   const s5aActionsStart = gameStateSrc.indexOf('const actions = useStableActions({');
   const s5aActionsEnd = gameStateSrc.indexOf('\n  });', s5aActionsStart);
   const s5aActionsSrc = s5aActionsStart >= 0 ? gameStateSrc.slice(s5aActionsStart, s5aActionsEnd) : '';
   check(s5aActionsSrc.length > 0
-    && ['starSetRecipe', 'starStartBatch', 'starStopLine', 'starStopAll'].every((name) => new RegExp('\\b' + name + ',').test(s5aActionsSrc))
+    && ['starSetRecipe', 'starStartBatch', 'starSetLineMode', 'starStopLine', 'starStopAll'].every((name) => new RegExp('\\b' + name + ',').test(s5aActionsSrc))
     && /\.\.\.actions/.test(gameStateSrc),
-  'useGameState 的 useStableActions({...}) 包含星工四动作，并随 ...actions 对外返回稳定引用');
+  'useGameState 的 useStableActions({...}) 包含星工五动作（含 starSetLineMode），并随 ...actions 对外返回稳定引用');
 
   const s5aAppDestructure = s5aAppSrc.slice(s5aAppSrc.indexOf('function App()'), s5aAppSrc.indexOf('} = useGameState();'));
   check(['starSetRecipe', 'starStartBatch', 'starStopLine', 'starStopAll'].every((name) => new RegExp('\\b' + name + ',').test(s5aAppDestructure)),
@@ -5669,16 +5675,17 @@ const WORKBOOK = {
   console.log('\n[34] 阶段5A · StarTechPanel 三视图（生产线 / 仓库 / 图谱）与美术占位尺寸');
   check(/export default memo\(StarTechPanel\);/.test(s5aPanelSrc),
     'StarTechPanel 默认 export default memo(StarTechPanel)');
-  check((s5aPanelSrc.match(/useState[<(]/g) || []).length === 8
+  check((s5aPanelSrc.match(/useState[<(]/g) || []).length === 10
     && s5aPanelSrc.includes("useState<LineFilter>('all')")
     && s5aPanelSrc.includes('useState<string | null>(null)')
     && s5aPanelSrc.includes('useState(false)')
     && s5aPanelSrc.includes("useState<StarTechMainView>('lines')")
     && s5aPanelSrc.includes("useState<WarehouseCategoryId>('m1')")
     && s5aPanelSrc.includes("useState<StarProductId>('SP01')")
+    && s5aPanelSrc.includes('useState<StarRecipeId | null>(null)')
     && s5aPanelSrc.includes("document.body.style.overflow = 'hidden'")
     && s5aPanelSrc.includes("window.addEventListener('keydown', onKeyDown)"),
-  'StarTechPanel 的 8 个 state 全是选择/提示/抽屉开关 UI 态（子视图 lines、仓库 m1、图谱 SP01、筛选 all、选中产线 null、两个抽屉 false）；effect 仅负责抽屉滚动锁、焦点归还与 Esc 关闭');
+  'StarTechPanel 的 10 个 state 全是 UI 态（原 8 个选择/提示/抽屉状态 + 图谱确认制造配方/错误提示）；滚动锁、焦点归还与 Esc 关闭仍走 effect');
 
   const s5aViewTabsBlock = s5aPanelSrc.slice(
     s5aPanelSrc.indexOf('const STAR_TECH_VIEW_TABS'),
@@ -5736,10 +5743,11 @@ const WORKBOOK = {
   check(s5aPanelSrc.includes("const singleGate = canTryStart && recipeId ? getStarStartGate(gameState, uid, recipeId, 'single') : null;")
     && s5aPanelSrc.includes("const continuousGate = canTryStart && recipeId ? getStarStartGate(gameState, uid, recipeId, 'continuous') : null;")
     && s5aPanelSrc.includes('return gate && !gate.ok ? gate.reason : null;')
-    && s5aPanelSrc.includes('if (view.inProduction) return \'当前有批次在制，仅可停机\';')
-    && s5aPanelSrc.includes('if (view.mode !== \'stop\')')
+    && s5aPanelSrc.includes('if (view.inProduction) return null;')
+    && s5aPanelSrc.includes('onFeedback(onSetLineMode(uid, nextMode));')
+    && !s5aPanelSrc.includes('当前有批次在制，仅可停机')
     && s5aPanelSrc.includes('if (!recipeId) return \'请先选择配方\';'),
-  '单批/连产按钮先过完整 getStarStartGate(state, uid, recipeId, mode)（含供电）；在制仅停机可点、非 stop 或未选配方禁用并显示中文原因');
+  '非在制时单批/连产仍先过完整 getStarStartGate(state, uid, recipeId, mode)（含供电）；在制期间单批/连产只调用 onSetLineMode 切换排程，不再被 old「仅可停机」挡掉也不重新扣料');
   check(s5aPanelSrc.includes('const recipePickable = view.mode === \'stop\' && !view.inProduction;')
     && s5aPanelSrc.includes('getStarRecipeLockReason(researched, option.id)')
     && s5aPanelSrc.includes('const researched = gameState.ships[0]?.colony?.techState?.researched ?? [];')
@@ -5757,8 +5765,9 @@ const WORKBOOK = {
   check(s5aPanelSrc.includes('const batch = line?.batch ?? null;')
     && s5aPanelSrc.includes('const recipeId = batch?.recipeId ?? line?.recipeId ?? null;')
     && s5aPanelSrc.includes('在制中不可更换')
-    && s5aPanelSrc.includes('当前有批次在制，仅可停机'),
-  '在制时当前配方取 batch.recipeId，并标「在制中不可更换」；单批/连产只可停机、不可换配方');
+    && s5aPanelSrc.includes('切换为单批：当前批完成后停机')
+    && s5aPanelSrc.includes('切换为连产：当前批完成后继续'),
+  '在制时当前配方取 batch.recipeId，并标「在制中不可更换」；单批/连产可在制中随时切换为后续排程模式（当前批不动）');
   check(s5aPanelSrc.includes('style={{ width: `${progressPct}%` }}')
     && s5aPanelSrc.includes('Math.round((view.progress / view.turns) * 100)')
     && s5aPanelSrc.includes('view.remainingTurns')
@@ -5884,7 +5893,7 @@ const WORKBOOK = {
     && s5aPanelSrc.includes('const requiredTechId = getStarRecipeRequiredTech(selected.id);')
     && s5aPanelSrc.includes('const requiredTech = STAR_TECH_BY_ID[requiredTechId as StarTechId];')
     && s5aPanelSrc.includes('const building = STAR_BUILDING_BY_ID[selected.buildingId];')
-    && s5aPanelSrc.includes('selected.inputs.map((input) => (')
+    && s5aPanelSrc.includes('selected.inputs.map((input) => {')
     && s5aPanelSrc.includes('{selected.name} ×1') && !s5aPanelSrc.includes('{selected.id} ×1')
     && s5aPanelSrc.includes('制造建筑') && s5aPanelSrc.includes('解锁科技') && s5aPanelSrc.includes('配方关系')
     && s5aPanelSrc.includes('同院造物 · {building.name}'),
@@ -5987,11 +5996,13 @@ const WORKBOOK = {
   '科研四阶段徽章色表齐全（材料基座紫 / 集成总则青 / 中心建设金 / 尖端攻关玫红），当前研究卡与可选科技卡均渲染 StarPhaseBadge');
 
   check(s5b1Panel.includes('getStarItemNeeds(industry, cost ?? {})')
-    && s5b1Panel.includes("row.missing > 0 ? 'text-red-400' : 'text-cyan-300'")
-    && s5b1Panel.includes(" {getStarRecipeName(row.id)} {row.have}/{row.need}{row.missing > 0 ? ' (不足)' : ' ✓'}")
+    && s5b1Panel.includes('<StarItemNeedChip key={row.id} line={row} />')
+    && s5b1Panel.includes("import { StarItemNeedChip } from '../starTech/StarItemGuide';")
     && !s5b1Panel.includes('{row.id} {getStarRecipeName(row.id)}')
-    && (s5b1Panel.match(/<StarItemNeedList /g) || []).length >= 2,
-  '星工样件/实物逐项显示「Mxx 名称 现有/需要」：足量青绿+✓、不足红字+(不足)；空成本 rows=[] 不渲染；科研与建筑共用同一组件');
+    && (s5b1Panel.match(/<StarItemNeedList /g) || []).length >= 2
+    && readSrc('src/components/starTech/StarItemGuide.tsx').includes('aria-haspopup="dialog"')
+    && readSrc('src/components/starTech/StarItemGuide.tsx').includes('获取指引'),
+  '星工样件/实物统一用 StarItemNeedChip 显示「名称 现有/需要」并可点开获取指引；空成本 rows=[] 不渲染；科研、建筑、领袖升级、奇观阶段等复用同一组件');
 
   check(s5b1Panel.includes('<StarItemNeedList industry={starIndustry} cost={tech.costStarItems} label="星工样件" />')
     && s5b1Panel.includes('const missingStar = firstMissingStarItems(starIndustry, tech.costStarItems ?? {});')
@@ -6271,8 +6282,10 @@ const WORKBOOK = {
       === `${INV.getStarRecipeName('SP13')}×1，二阶星工制品`
     && INV.formatStarItemCostWithTier(LEADERS.getLeaderUpgradeCost('L1', 1))
       === `${INV.getStarRecipeName('SP03')}×1，一阶星工制品`
-    && /升级（\{formatStarItemCostWithTier\(cost\)\}）/.test(s5b1Panel),
-  '领袖升级按钮带阶位指引：零点能供热核心×1，二阶星工制品 / 磁记忆自愈蒙皮×1，一阶星工制品；不用旧无阶位格式');
+    && !s5b1Panel.includes('升级（{formatStarItemCostWithTier(cost)}）')
+    && s5b1Panel.includes('const rows = getStarItemNeeds(starIndustry, cost);')
+    && s5b1Panel.includes('<StarItemNeedChip key={row.id} line={row} />'),
+  '领袖升级费用由 getStarItemNeeds + StarItemNeedChip 展示（获取指引弹层含阶位标签）；formatStarItemCostWithTier 函数保留但不再塞在升级按钮文字里');
   check(INV.getStarItemShortfallReason('SP16', 1, 0) === '星工库存不足：自愈式巨构缆束（二阶星工制品）不足（现有 0，需要 1）'
     && !INV.getStarItemShortfallReason('SP16', 1, 0).includes('SP16')
     && INV.getStarItemShortfallReason('M01', 1, 0).includes('（一阶星工特材）'),
@@ -6305,9 +6318,10 @@ const WORKBOOK = {
   '手机端顶部资源栏：标题+回合独占一行（不竖排），资源整组换行且每个数字标签 shrink-0/whitespace-nowrap 不逐字折行；根容器 overflow-x-clip 防横向拖页');
 
   check(s5b1Panel.includes('mb-1 flex flex-col gap-2 md:flex-row md:items-start md:justify-between')
-    && s5b1Panel.includes('w-full whitespace-normal rounded bg-yellow-700 px-3 py-1.5 text-left text-sm font-bold leading-snug hover:bg-yellow-600 disabled:bg-slate-700 md:ml-2 md:w-auto md:flex-shrink-0 md:text-center')
+    && s5b1Panel.includes('flex w-full flex-col gap-1.5 md:ml-2 md:w-auto md:flex-shrink-0 md:items-end')
+    && s5b1Panel.includes('w-full whitespace-normal rounded-lg border border-amber-400/30 bg-amber-600/85 px-3 py-1.5 text-center text-sm font-bold leading-snug text-white transition-colors hover:enabled:bg-amber-500 disabled:cursor-not-allowed disabled:border-slate-700 disabled:bg-slate-700 md:w-auto md:min-w-[96px]')
     && !s5b1Panel.includes('className="flex justify-between items-start mb-1"'),
-  '手机端领袖升级：标题文字与升级按钮上下排列（宽屏才并排），长升级文案可换行，不再把领袖名字/技能挤成竖排');
+  '手机端领袖升级：费用芯片与升级按钮在右列纵排，宽屏才并排；升级按钮不再塞长文案，不把领袖名字/技能挤成竖排');
 
   check(s5b1Panel.includes("? 'w-[80px] h-[80px] md:w-[250px] md:h-[250px]'")
     && s5b1Panel.includes("'w-[60px] h-[60px] md:w-[80px] md:h-[80px]'")
@@ -6363,6 +6377,100 @@ const WORKBOOK = {
   check(s5aArtSrc.includes('getStarArtSrc') && s5aPanelSrc.includes('compact thumb')
     && s5b1Panel.includes('thumb={!large}'),
   '图片读取走统一路径 helper（StarArt）；紧凑建筑行/殖民页小卡用 160 缩略图，主图/详情用原图');
+
+  // ==========================================================================
+  console.log('\n[40] 新交互 · 单批/连产在制切换 / 图谱材料直达 / 一键满员');
+  const swBase = withLine(viewBase, vu, {
+    recipeId: 'M15',
+    mode: 'continuous',
+    batch: { recipeId: 'M15', progress: 1, turns: 3 },
+  });
+  const swToSingle = TURN.starSetLineMode(swBase, vu, 'single');
+  check(swToSingle.ok === true
+    && swToSingle.state.starIndustry.lines[vu].mode === 'single'
+    && eq(swToSingle.state.starIndustry.lines[vu].batch, swBase.starIndustry.lines[vu].batch)
+    && swToSingle.state.starIndustry.lines[vu].batch.progress === 1
+    && swToSingle.state.ships === swBase.ships && swToSingle.state.mining === swBase.mining,
+  'starSetLineMode(连产→单批)：只改 mode，不改 batch/进度/库存，不重复开工');
+  check(TURN.starSetLineMode(swBase, vu, 'single').state.starIndustry.lines[vu].mode === 'single'
+    && swBase.starIndustry.lines[vu].mode === 'continuous',
+  'starSetLineMode 不改入参');
+  const swToContinuous = TURN.starSetLineMode(swToSingle.state, vu, 'continuous');
+  check(swToContinuous.ok === true && swToContinuous.state.starIndustry.lines[vu].mode === 'continuous'
+    && swToContinuous.state.starIndustry.lines[vu].batch.progress === 1,
+  'starSetLineMode(单批→连产)：只改 mode，当前批原样继续');
+  check(!TURN.starSetLineMode(viewBase, vu, 'single').ok,
+    'starSetLineMode：无在制批次 → 拒绝（无 batch 仍走 starStartBatch 的正常开工门）');
+  const swFinishSingle = TURN.processStarIndustryTurn(
+    withLine(viewBase, vu, { recipeId: 'M15', mode: 'single', batch: { recipeId: 'M15', progress: 2, turns: 3 } }),
+    { blackout: false },
+  );
+  check(swFinishSingle.starIndustry.lines[vu].batch === null
+    && swFinishSingle.starIndustry.lines[vu].mode === 'stop',
+  '连产改单批后：当前批完成 → batch 清空、mode 回 stop（不自动开下一批）');
+  const swFinishContinuous = TURN.processStarIndustryTurn(
+    withLine(viewBase, vu, { recipeId: 'M15', mode: 'continuous', batch: { recipeId: 'M15', progress: 2, turns: 3 } }),
+    { blackout: false },
+  );
+  check(swFinishContinuous.starIndustry.lines[vu].batch !== null
+    && swFinishContinuous.starIndustry.lines[vu].batch.progress === 0
+    && swFinishContinuous.starIndustry.lines[vu].mode === 'continuous',
+  '单批改连产后：当前批完成 → 条件满足即自动开下一批（progress=0）');
+
+  const CODEX_BUILD = await import('@/lib/starTech/codexBuild');
+  const cbFree = CODEX_BUILD.getStarCodexBuildPlan(viewBase, 'M01');
+  check(cbFree.ok === true && cbFree.target.uid === vu && cbFree.target.recipeId === 'M01'
+    && cbFree.target.lineLabel.includes('1号炉'),
+  '图谱材料可制造：空闲 B45 + 科技/人员/原料/供电满足 → 给出具体产线与单批周期');
+  const cbBusy = CODEX_BUILD.getStarCodexBuildPlan(
+    withLine(viewBase, vu, { recipeId: 'M01', mode: 'continuous', batch: null }),
+    'M01',
+  );
+  check(cbBusy.ok === false && /空闲产线/.test(cbBusy.reason),
+    '图谱材料可制造：连产等待（mode continuous 无 batch）不算空闲产线，不覆盖已有排程');
+  const cbBroken = CODEX_BUILD.getStarCodexBuildPlan(
+    { ...viewBase, ships: [{ ...viewBase.ships[0], materials: {} }] },
+    'M01',
+  );
+  check(cbBroken.ok === false && /原料不足/.test(cbBroken.reason),
+    '图谱材料可制造：缺原料时不给确认入口并沿用唯一开工门的中文原因');
+
+  const popColony = (available, buildings) => ({
+    ...viewBase.ships[0].colony,
+    leaders: [],
+    buildings,
+    population: { ...viewBase.ships[0].colony.population, available, total: 100, cap: 100 },
+  });
+  const popBuilding = (defId, uid, assignedPop = 0) => ({ defId, uid, assignedPop, buildProgress: 1, active: true });
+  const popPartial = COSTS.getFullStaffingPlan(popColony(6, [
+    popBuilding('B3', 'pop-b3'),
+    popBuilding('B9', 'pop-b9'),
+  ]));
+  check(popPartial.ok === true
+    && eq(popPartial.assignments, [{ uid: 'pop-b3', target: 5, added: 5 }])
+    && popPartial.totalAdded === 5 && popPartial.remaining === 1,
+  'getFullStaffingPlan：按 colony.buildings 顺序先补满 B3（0→5），剩 1 人但不足以让 B9 达到 minPop=5 → 跳过、保留剩余');
+  const popAll = COSTS.getFullStaffingPlan(popColony(100, [
+    popBuilding('B3', 'pop-b3'),
+    popBuilding('B9', 'pop-b9'),
+  ]));
+  check(popAll.ok === true && popAll.assignments.length === 2
+    && popAll.assignments[0].target === 5 && popAll.assignments[1].target === 5
+    && popAll.totalAdded === 10 && popAll.remaining === 90,
+  'getFullStaffingPlan：人口充足时一次给全部未满建筑补齐到实际上限（不会用掉多余的空闲人口）');
+  const popKeep = COSTS.getFullStaffingPlan(popColony(2, [
+    popBuilding('B3', 'pop-b3', 3),
+  ]));
+  check(popKeep.ok === true && eq(popKeep.assignments, [{ uid: 'pop-b3', target: 5, added: 2 }]),
+  'getFullStaffingPlan：只增不减，已有入驻 3 人保留并补到上限 5');
+  check(!COSTS.getFullStaffingPlan(popColony(10, [popBuilding('B3', 'pop-b3', 5)])).ok
+    && /满员/.test(COSTS.getFullStaffingPlan(popColony(10, [popBuilding('B3', 'pop-b3', 5)])).reason)
+    && !COSTS.getFullStaffingPlan(popColony(0, [popBuilding('B3', 'pop-b3')])).ok,
+  'getFullStaffingPlan：全部已满员 / 没有空闲人口 → 拒绝并给中文原因');
+  check(s5b1Panel.includes('getFullStaffingPlan(colony)')
+    && (s5b1Panel.match(/一键满员/g) || []).length >= 2
+    && !s5b1Panel.includes('getPopFillPlan('),
+  'ColonyPanel：全殖民地只保留一个人口分配顶部「一键满员」按钮，逐建筑行内按钮已移除');
 
   // ==========================================================================
   console.log('\n=== 星工制造 · 阶段 1 + 阶段 2 + 阶段 3 + 阶段 4A + 阶段 4B + 阶段 5A + 阶段 5B1 + 阶段 5B2 验收结果 ===');

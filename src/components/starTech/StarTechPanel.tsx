@@ -1,4 +1,5 @@
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { GameState } from '@/types/game';
 import type { BuildingDef, BuildingInstance } from '@/types/colony';
 import type {
@@ -29,10 +30,11 @@ import {
 } from '@/lib/starTech/gates';
 import { getStarStartGate } from '@/lib/starTech/powerGate';
 import { getStarItemCount, isStarMaterialId } from '@/lib/starTech/inventory';
+import { getStarCodexBuildPlan, type StarCodexBuildPlan } from '@/lib/starTech/codexBuild';
 import { getStarLineView } from '@/lib/starTech/view';
 import type { StarLinePauseFlag, StarLineView } from '@/lib/starTech/view';
 import type { StarTechActionFeedback } from '@/hooks/useStarTech';
-import { AlertTriangle, Check, ChevronRight, Factory, Landmark, Lock, Package, Users, Zap } from 'lucide-react';
+import { AlertTriangle, Check, ChevronRight, Factory, Hammer, Landmark, Lock, Package, Users, Zap } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import StarArt from './StarArt';
 
@@ -44,6 +46,7 @@ export interface StarTechPanelProps {
     recipeId: StarRecipeId,
     mode: 'single' | 'continuous',
   ) => StarTechActionFeedback;
+  onSetLineMode: (uid: string, mode: 'single' | 'continuous') => StarTechActionFeedback;
   onStopLine: (uid: string) => StarTechActionFeedback;
   onStopAll: () => StarTechActionFeedback;
 }
@@ -342,6 +345,7 @@ function StarLineCard({
   entry,
   onSetRecipe,
   onStartBatch,
+  onSetLineMode,
   onStopLine,
   onFeedback,
 }: {
@@ -349,6 +353,7 @@ function StarLineCard({
   entry: StarLineEntry;
   onSetRecipe: (uid: string, recipeId: StarRecipeId) => StarTechActionFeedback;
   onStartBatch: (uid: string, recipeId: StarRecipeId, mode: StartMode) => StarTechActionFeedback;
+  onSetLineMode: (uid: string, mode: StartMode) => StarTechActionFeedback;
   onStopLine: (uid: string) => StarTechActionFeedback;
   onFeedback: (result: StarTechActionFeedback) => void;
 }) {
@@ -396,14 +401,12 @@ function StarLineCard({
   }
 
   const recipePickable = view.mode === 'stop' && !view.inProduction;
-  const canTryStart = view.mode === 'stop' && !view.inProduction && recipeId !== null;
+  const canTryStart = !view.inProduction && recipeId !== null;
   const singleGate = canTryStart && recipeId ? getStarStartGate(gameState, uid, recipeId, 'single') : null;
   const continuousGate = canTryStart && recipeId ? getStarStartGate(gameState, uid, recipeId, 'continuous') : null;
   const getStartBlockReason = (target: StartMode): string | null => {
-    if (view.inProduction) return '当前有批次在制，仅可停机';
-    if (view.mode !== 'stop') {
-      return view.status === 'continuous-waiting' ? '连产等待中，请先停机' : '请先停机';
-    }
+    // 在制期间的「单批 / 连产」只切换排程模式，不重新开工，因此不受开工门限制。
+    if (view.inProduction) return null;
     if (!recipeId) return '请先选择配方';
     const gate = target === 'single' ? singleGate : continuousGate;
     return gate && !gate.ok ? gate.reason : null;
@@ -451,7 +454,9 @@ function StarLineCard({
                     type="button"
                     disabled={disabled}
                     aria-pressed={selected}
-                    title={blocked ?? undefined}
+                    title={blocked ?? (view.inProduction
+                      ? (button.id === 'single' ? '切换为单批：当前批完成后停机' : '切换为连产：当前批完成后继续')
+                      : undefined)}
                     onClick={() => {
                       if (button.id === 'stop') {
                         onFeedback(onStopLine(uid));
@@ -459,6 +464,10 @@ function StarLineCard({
                       }
                       if (!recipeId) return;
                       const nextMode: StartMode = button.id === 'single' ? 'single' : 'continuous';
+                      if (view.inProduction) {
+                        onFeedback(onSetLineMode(uid, nextMode));
+                        return;
+                      }
                       onFeedback(onStartBatch(uid, recipeId, nextMode));
                     }}
                     className={getModeButtonClass(button.id, selected, disabled)}
@@ -486,6 +495,11 @@ function StarLineCard({
         <p className="mt-2 flex items-start gap-1.5 rounded-lg border border-amber-500/25 bg-amber-500/5 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-200/90">
           <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
           <span>{startReasons.join('；')}</span>
+        </p>
+      )}
+      {view.inProduction && (
+        <p className="mt-2 rounded-lg border border-cyan-500/15 bg-cyan-500/[0.04] px-2.5 py-1.5 text-[11px] leading-relaxed text-slate-400">
+          在制中可直接切换：<span className="text-blue-200">单批</span> = 当前批完成后停机，<span className="text-teal-200">连产</span> = 当前批完成后继续。
         </p>
       )}
 
@@ -1022,14 +1036,155 @@ function StarWarehouseView({
   );
 }
 
+function StarCodexBuildDialog({
+  recipeId,
+  gameState,
+  plan,
+  error,
+  onCancel,
+  onConfirm,
+}: {
+  recipeId: StarRecipeId;
+  gameState: GameState;
+  plan: StarCodexBuildPlan;
+  error: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const titleId = useId();
+  const def = STAR_RECIPE_BY_ID[recipeId];
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onCancel();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [onCancel]);
+
+  if (!def) return null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/75 backdrop-blur-sm sm:items-center sm:p-4"
+      onClick={(event) => { if (event.target === event.currentTarget) onCancel(); }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="relative flex max-h-[88dvh] w-full max-w-sm flex-col overflow-hidden rounded-t-2xl border border-cyan-400/20 bg-slate-950 shadow-[0_-20px_60px_-20px_rgba(34,211,238,0.3)] sm:rounded-2xl sm:shadow-[0_28px_80px_-22px_rgba(34,211,238,0.38)]"
+      >
+        <div className="h-[2px] shrink-0 bg-gradient-to-r from-cyan-400 via-sky-400 to-violet-400" aria-hidden="true" />
+        <div className="flex items-start gap-3 px-4 pb-3 pt-4 md:px-5">
+          <span className="shrink-0" aria-hidden="true">
+            <StarArt kind="warehouse" id={def.id} tier={def.tier} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="rounded-md border border-cyan-400/30 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-cyan-200">
+                单批制造
+              </span>
+              <span className="text-[10px] text-slate-500">本批完成后自动停机</span>
+            </div>
+            <h3 id={titleId} className="mt-1.5 text-base font-bold tracking-wide text-slate-50">
+              确认制造「{def.name}」？
+            </h3>
+          </div>
+        </div>
+
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 pb-4 md:px-5">
+          {plan.ok ? (
+            <>
+              <div className="flex items-center gap-2 rounded-xl border border-cyan-500/20 bg-cyan-500/[0.06] px-3 py-2.5">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-cyan-400/25 bg-cyan-500/10 text-cyan-300">
+                  <Factory size={17} aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[9.5px] tracking-wide text-slate-500">使用产线</div>
+                  <div className="truncate text-[13px] font-bold text-slate-100">{plan.target.lineLabel}</div>
+                </div>
+                <span className="ml-auto shrink-0 rounded-md border border-slate-700/70 bg-slate-950/50 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                  {def.turns} 回合
+                </span>
+              </div>
+
+              <div>
+                <div className="text-[11px] font-bold tracking-wide text-slate-300">本次投入 · 开工时扣除</div>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {def.inputs.map((input) => {
+                    const have = getInputHave(gameState, input);
+                    return (
+                      <span
+                        key={`${input.source}-${input.id}`}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-700/70 bg-slate-900/55 px-2 py-1 text-[11px] leading-tight text-slate-300"
+                      >
+                        <span>{getInputName(input)}</span>
+                        <span className="font-mono text-slate-400">×{input.amount}</span>
+                        <span className="font-mono text-[10px] text-slate-500">现有 {have}</span>
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <p className="rounded-lg border border-slate-800 bg-slate-900/50 px-2.5 py-2 text-[10.5px] leading-relaxed text-slate-400">
+                只会启动这 1 批，不改动其他产线，也不会自动开始下一批。
+              </p>
+            </>
+          ) : (
+            <p className="rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-xs leading-relaxed text-red-200">
+              {error || `当前无法制造：${plan.reason}`}
+            </p>
+          )}
+          {plan.ok && error && (
+            <p className="rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-xs leading-relaxed text-red-200">
+              {error}
+            </p>
+          )}
+
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <button
+              type="button"
+              onClick={onCancel}
+              className="inline-flex min-h-[42px] items-center justify-center rounded-lg border border-slate-700 bg-slate-900/70 text-sm font-bold text-slate-300 transition-colors hover:border-slate-500 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              onClick={onConfirm}
+              disabled={!plan.ok}
+              autoFocus
+              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-cyan-300/40 bg-gradient-to-r from-cyan-600 to-blue-600 text-sm font-bold text-white transition-colors hover:from-cyan-500 hover:to-blue-500 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/80">
+              <Hammer size={14} aria-hidden="true" />
+              确认制造
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 function StarCodexDetail({
   gameState,
   selectedId,
   onSelectProduct,
+  onStartBatch,
+  onFeedback,
 }: {
   gameState: GameState;
   selectedId: StarProductId;
   onSelectProduct: (id: StarProductId) => void;
+  onStartBatch: (uid: string, recipeId: StarRecipeId, mode: 'single' | 'continuous') => StarTechActionFeedback;
+  onFeedback: (result: StarTechActionFeedback) => void;
 }) {
   const selected = STAR_PRODUCT_BY_ID[selectedId];
   const selectedCollected = gameState.starIndustry.codex.includes(selected.id);
@@ -1039,6 +1194,29 @@ function StarCodexDetail({
   const sameBuildingChain = STAR_PRODUCTS
     .filter((def) => def.buildingId === selected.buildingId)
     .sort((a, b) => a.tier - b.tier);
+  const [pendingRecipeId, setPendingRecipeId] = useState<StarRecipeId | null>(null);
+  const [buildError, setBuildError] = useState('');
+  const pendingPlan = pendingRecipeId ? getStarCodexBuildPlan(gameState, pendingRecipeId) : null;
+
+  const closeBuildDialog = () => {
+    setPendingRecipeId(null);
+    setBuildError('');
+  };
+  const confirmBuild = () => {
+    if (!pendingRecipeId) return;
+    const plan = getStarCodexBuildPlan(gameState, pendingRecipeId);
+    if (!plan.ok) {
+      setBuildError(plan.reason);
+      return;
+    }
+    const result = onStartBatch(plan.target.uid, pendingRecipeId, 'single');
+    if (!result.success) {
+      setBuildError(result.message);
+      return;
+    }
+    onFeedback(result);
+    closeBuildDialog();
+  };
 
   return (
     <div className="rounded-2xl border border-slate-700/70 bg-slate-900/70 p-3 md:p-4">
@@ -1086,15 +1264,44 @@ function StarCodexDetail({
       <div className="mt-3">
         <div className="text-[11px] font-bold text-slate-300">配方关系</div>
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-          {selected.inputs.map((input) => (
-            <span
-              key={`${input.source}-${input.id}`}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/50 px-1.5 py-1 text-[10px] text-slate-300"
-            >
-              <StarArt kind="input" id={input.id} code={getInputMark(input)} tier={getInputTier(input)} />
-              <span>{getInputName(input)} ×{input.amount}</span>
-            </span>
-          ))}
+          {selected.inputs.map((input) => {
+            if (input.source !== 'starMaterial') {
+              return (
+                <span
+                  key={`${input.source}-${input.id}`}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/50 px-1.5 py-1 text-[10px] text-slate-300"
+                >
+                  <StarArt kind="input" id={input.id} code={getInputMark(input)} tier={getInputTier(input)} />
+                  <span>{getInputName(input)} ×{input.amount}</span>
+                </span>
+              );
+            }
+            const buildPlan = getStarCodexBuildPlan(gameState, input.id);
+            return (
+              <button
+                key={`${input.source}-${input.id}`}
+                type="button"
+                onClick={() => {
+                  if (buildPlan.ok) {
+                    setBuildError('');
+                    setPendingRecipeId(input.id);
+                  } else {
+                    onFeedback({ success: false, message: `暂时不能制造：${buildPlan.reason}` });
+                  }
+                }}
+                title={buildPlan.ok ? `点击制造「${getInputName(input)}」1 批` : buildPlan.reason}
+                className={`inline-flex min-h-[36px] items-center gap-1 rounded-lg border px-1.5 py-1 text-[10px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 ${
+                  buildPlan.ok
+                    ? 'border-cyan-400/45 bg-cyan-500/10 text-cyan-50 shadow-[0_0_18px_-10px_rgba(56,189,248,0.9)] hover:border-cyan-300/70 hover:bg-cyan-500/15'
+                    : 'border-slate-700/70 bg-slate-900/50 text-slate-300 hover:border-slate-500'
+                }`}
+              >
+                <StarArt kind="input" id={input.id} code={getInputMark(input)} tier={getInputTier(input)} />
+                <span>{getInputName(input)} ×{input.amount}</span>
+                {buildPlan.ok && <Hammer size={11} className="text-cyan-300" aria-hidden="true" />}
+              </button>
+            );
+          })}
           <span className="text-slate-500" aria-hidden="true">→</span>
           <span className="inline-flex items-center rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2 py-1 text-[11px] font-bold text-cyan-200">
             {selected.name} ×1
@@ -1127,6 +1334,16 @@ function StarCodexDetail({
       <p className="mt-3 rounded-lg border border-slate-800 bg-slate-950/40 px-2.5 py-2 text-[10px] leading-relaxed text-slate-500">
         图鉴只读：首次造出即永久收录，不随出售或消耗熄灭。全收集无战力加成，仅纪念展示。
       </p>
+      {pendingRecipeId && pendingPlan && (
+        <StarCodexBuildDialog
+          recipeId={pendingRecipeId}
+          gameState={gameState}
+          plan={pendingPlan}
+          error={buildError}
+          onCancel={closeBuildDialog}
+          onConfirm={confirmBuild}
+        />
+      )}
     </div>
   );
 }
@@ -1135,12 +1352,16 @@ function StarCodexView({
   gameState,
   selectedId,
   onSelectProduct,
+  onStartBatch,
+  onFeedback,
   detailOpen,
   onCloseDetail,
 }: {
   gameState: GameState;
   selectedId: StarProductId;
   onSelectProduct: (id: StarProductId) => void;
+  onStartBatch: (uid: string, recipeId: StarRecipeId, mode: 'single' | 'continuous') => StarTechActionFeedback;
+  onFeedback: (result: StarTechActionFeedback) => void;
   detailOpen: boolean;
   onCloseDetail: () => void;
 }) {
@@ -1214,11 +1435,23 @@ function StarCodexView({
       </div>
 
       <aside className="hidden w-full shrink-0 lg:sticky lg:top-2 lg:block lg:w-[380px] xl:w-[440px]">
-        <StarCodexDetail gameState={gameState} selectedId={selectedId} onSelectProduct={onSelectProduct} />
+        <StarCodexDetail
+          gameState={gameState}
+          selectedId={selectedId}
+          onSelectProduct={onSelectProduct}
+          onStartBatch={onStartBatch}
+          onFeedback={onFeedback}
+        />
       </aside>
       <MobileDetailSheet open={detailOpen} title="图谱详情" onClose={onCloseDetail} resetKey={selectedId}>
         <div className="pb-1">
-          <StarCodexDetail gameState={gameState} selectedId={selectedId} onSelectProduct={onSelectProduct} />
+          <StarCodexDetail
+            gameState={gameState}
+            selectedId={selectedId}
+            onSelectProduct={onSelectProduct}
+            onStartBatch={onStartBatch}
+            onFeedback={onFeedback}
+          />
         </div>
       </MobileDetailSheet>
     </div>
@@ -1229,6 +1462,7 @@ function StarTechPanel({
   gameState,
   onSetRecipe,
   onStartBatch,
+  onSetLineMode,
   onStopLine,
   onStopAll,
 }: StarTechPanelProps) {
@@ -1487,6 +1721,7 @@ function StarTechPanel({
                         entry={selectedEntry}
                         onSetRecipe={onSetRecipe}
                         onStartBatch={onStartBatch}
+                        onSetLineMode={onSetLineMode}
                         onStopLine={onStopLine}
                         onFeedback={showFeedback}
                       />
@@ -1513,6 +1748,7 @@ function StarTechPanel({
                       entry={selectedEntry}
                       onSetRecipe={onSetRecipe}
                       onStartBatch={onStartBatch}
+                      onSetLineMode={onSetLineMode}
                       onStopLine={onStopLine}
                       onFeedback={showFeedback}
                     />
@@ -1538,6 +1774,8 @@ function StarTechPanel({
           gameState={gameState}
           selectedId={codexSelectedId}
           onSelectProduct={selectCodexProduct}
+          onStartBatch={onStartBatch}
+          onFeedback={showFeedback}
           detailOpen={codexDetailOpen}
           onCloseDetail={() => setCodexDetailOpen(false)}
         />

@@ -1,7 +1,8 @@
 import { useState, memo } from 'react';
 import { getWonderDef, ALL_WONDERS, toStageCost } from '@/data/colony/wonders';
 import { formatCost, resourceAmount } from '@/lib/turn/resourceCost';
-import { formatStarItemCost, getStarItemNeeds, getStarItemTierLabel, getStarRecipeName } from '@/lib/starTech/inventory';
+import { getStarItemNeeds } from '@/lib/starTech/inventory';
+import { StarItemNeedChip } from '../starTech/StarItemGuide';
 import { RESOURCE_LABELS } from '@/data/colony/expeditions';
 import { getThumbPath } from '@/lib/assetThumb';
 import type { Colony } from '@/types/colony';
@@ -265,16 +266,7 @@ function WonderPanel({
             <div className="flex flex-wrap gap-1 mb-3">
               <span className="text-xs text-slate-500 self-center">星工制品：</span>
               {starItemRows.map((row) => (
-                <span
-                  key={row.id}
-                  className={`text-xs px-1.5 py-0.5 rounded border ${
-                    row.missing === 0
-                      ? 'bg-slate-900/70 border-slate-700 text-slate-300'
-                      : 'bg-red-900/30 border-red-800/50 text-red-400'
-                  }`}
-                >
-                  {getStarRecipeName(row.id)}（{getStarItemTierLabel(row.id)}）：需 {row.need.toLocaleString()}（持有 {row.have.toLocaleString()}）
-                </span>
+                <StarItemNeedChip key={row.id} line={row} />
               ))}
             </div>
           )}
@@ -305,9 +297,15 @@ function WonderPanel({
                   <p className="text-sm font-bold text-amber-300 mb-2">
                     确认缴纳本回合资源并推进「{stage.name}」1 回合？
                   </p>
-                  <p className="text-xs text-slate-300 leading-relaxed mb-3">
-                    本次将扣除：{formatCost(stageCost)}{starItemRows.length > 0 ? ` + ${formatStarItemCost(starCost)}` : ''}
+                  <p className="text-xs text-slate-300 leading-relaxed mb-1.5">
+                    本次将扣除：{formatCost(stageCost)}
                   </p>
+                  {starItemRows.length > 0 && (
+                    <div className="mb-3 flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] text-slate-500">星工制品</span>
+                      {starItemRows.map((row) => <StarItemNeedChip key={row.id} line={row} />)}
+                    </div>
+                  )}
                   <div className="flex gap-2">
                     <button
                       onClick={() => {
