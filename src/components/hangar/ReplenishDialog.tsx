@@ -1,9 +1,17 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import type { GameState } from '@/types/game';
 import type { ReplenishPick, ShipCardId } from '@/types/battle';
 import { quoteReplenish, replenishView } from '@/lib/battle/replenish';
 import { formatBuildCost } from '@/lib/battle/shipyard';
+import {
+  defaultSeriesFilter,
+  filterBySeries,
+  pickSeriesFilter,
+  resolveSeriesFilter,
+  seriesGroups,
+} from '@/lib/battle/seriesFilter';
+import SeriesChipRow from './SeriesChipRow';
 
 // ============================================================================
 // 机库 · 舰队补充自选清单（全部自选口径）
@@ -11,7 +19,7 @@ import { formatBuildCost } from '@/lib/battle/shipyard';
 //     不再限制只能补同型，也不再因为损失是缴获舰而挡入口。
 //   · 每个空位从「当前已解锁的可建造舰」里选一艘；可只选一部分。
 //   · 判定与报价唯一真值 = lib/battle/replenish.quoteReplenish（与 reducer 同一份）。
-//   · 本组件只持有选择态（哪个空位 / 选了哪艘 / 搜索词），不自己判能不能造。
+//   · 本组件只持有选择态（哪个空位 / 选了哪艘 / 搜索词 / 系列页签），不自己判能不能造。
 // ============================================================================
 
 interface ReplenishDialogProps {
@@ -28,6 +36,13 @@ function ReplenishDialogBase({ state, fleetId, onCancel, onConfirm }: ReplenishD
   const [picks, setPicks] = useState<Array<ShipCardId | null>>(() => view.slots.map(() => null));
   const [activeSlot, setActiveSlot] = useState(0);
   const [query, setQuery] = useState('');
+  /** 系列页签：与船坞 / 卡库共用 seriesFilter 的同一套判定与配色（永远恰好选中一个系列） */
+  const groups = useMemo(() => seriesGroups(view.candidates), [view.candidates]);
+  const [seriesFilter, setSeriesFilter] = useState<string>(() => defaultSeriesFilter(groups));
+  const activeSeries = resolveSeriesFilter(seriesFilter, groups);
+  const pickSeries = useCallback((series: string) => {
+    setSeriesFilter((prev) => pickSeriesFilter(prev, series));
+  }, []);
 
   const activeIndex = Math.min(activeSlot, Math.max(0, slotCount - 1));
   const selectedPicks: ReplenishPick[] = [];
@@ -40,10 +55,11 @@ function ReplenishDialogBase({ state, fleetId, onCancel, onConfirm }: ReplenishD
   const pickedCount = selectedPicks.length;
 
   const candidateOf = (id: ShipCardId) => view.candidates.find((c) => c.id === id);
+  const seriesCandidates = filterBySeries(view.candidates, activeSeries);
   const q = query.trim().toLowerCase();
   const visibleCandidates = q
-    ? view.candidates.filter((c) => `${c.name} ${c.series} ${c.rarity}`.toLowerCase().includes(q))
-    : view.candidates;
+    ? seriesCandidates.filter((c) => `${c.name} ${c.series} ${c.rarity}`.toLowerCase().includes(q))
+    : seriesCandidates;
 
   function pickCandidate(cardId: ShipCardId) {
     const next = picks.slice();
@@ -90,7 +106,6 @@ function ReplenishDialogBase({ state, fleetId, onCancel, onConfirm }: ReplenishD
               <span className="rounded-md border border-cyan-400/30 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-cyan-200">
                 舰队补充
               </span>
-              <span className="text-[11px] text-slate-500">全部自选 · 不限原型号</span>
             </div>
             <h3 id="replenish-dialog-title" className="mt-1.5 text-base font-bold tracking-wide text-slate-50">
               {view.fleetName || '舰队'} · 补位清单
@@ -122,12 +137,7 @@ function ReplenishDialogBase({ state, fleetId, onCancel, onConfirm }: ReplenishD
           ) : null}
 
           <section className="mt-1">
-            <div className="flex flex-wrap items-baseline gap-x-2">
-              <h4 className="text-[12px] font-bold text-slate-200">战损提醒</h4>
-              <span className="text-[10px] text-slate-500">
-                只告诉你原来损了什么舰（图 + 名），不限制你补什么。共有 {slotCount} 个空位。
-              </span>
-            </div>
+            <h4 className="text-[12px] font-bold text-slate-200">战损提醒</h4>
             {slotCount === 0 ? (
               <p className="mt-1.5 rounded-lg border border-dashed border-[#33405f] px-3 py-2 text-[11px] text-slate-500">
                 当前没有待补位的战损空位。
@@ -193,12 +203,9 @@ function ReplenishDialogBase({ state, fleetId, onCancel, onConfirm }: ReplenishD
           </section>
 
           <section className="mt-3">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h4 className="text-[12px] font-bold text-slate-200">
-                {slotCount > 0 ? `为空位 ${activeIndex + 1} 选择可建造舰` : '可建造舰'}
-              </h4>
-              <span className="text-[10px] text-slate-500">每个空位可以选不同舰，也可以选同一型</span>
-            </div>
+            <h4 className="text-[12px] font-bold text-slate-200">
+              {slotCount > 0 ? `为空位 ${activeIndex + 1} 选择可建造舰` : '可建造舰'}
+            </h4>
 
             {view.candidates.length === 0 ? (
               <p className="mt-1.5 rounded-lg border border-dashed border-[#33405f] px-3 py-2 text-[11px] leading-relaxed text-slate-500">
@@ -207,12 +214,15 @@ function ReplenishDialogBase({ state, fleetId, onCancel, onConfirm }: ReplenishD
               </p>
             ) : (
               <>
+                <div className="mt-1.5">
+                  <SeriesChipRow groups={groups} active={activeSeries} onPick={pickSeries} />
+                </div>
                 <div className="relative mt-1.5">
                   <Search size={13} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-slate-600" />
                   <input
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="搜索舰名 / 系列 / 稀有度"
+                    placeholder="搜索当前系列的舰名 / 稀有度"
                     className="w-full rounded-lg border border-[#33405f] bg-[#0b1322] py-1.5 pl-7 pr-2 text-[11.5px] text-slate-200 outline-none placeholder:text-slate-600 focus:border-cyan-500"
                   />
                 </div>
@@ -253,7 +263,9 @@ function ReplenishDialogBase({ state, fleetId, onCancel, onConfirm }: ReplenishD
                   })}
                 </div>
                 {visibleCandidates.length === 0 ? (
-                  <p className="mt-1.5 text-[11px] text-amber-400">没有匹配的舰名 / 系列 / 稀有度。</p>
+                  <p className="mt-1.5 text-[11px] text-amber-400">
+                    当前系列下没有匹配的舰名 / 稀有度——可切换上方系列页签，或清空搜索词。
+                  </p>
                 ) : null}
                 {view.lockedCount > 0 ? (
                   <p className="mt-1.5 text-[10px] leading-relaxed text-slate-600">
@@ -301,9 +313,6 @@ function ReplenishDialogBase({ state, fleetId, onCancel, onConfirm }: ReplenishD
               确认补充 {pickedCount} 艘
             </button>
           </div>
-          <p className="mt-1.5 text-[10px] leading-relaxed text-slate-600">
-            确认后一次扣费、一次入队。取消已排入船坞的补单会退回资源，并把原战损提醒放回清单（不会把自选舰变成原损失）。
-          </p>
         </div>
       </div>
     </div>

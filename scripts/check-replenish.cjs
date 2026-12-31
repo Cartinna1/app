@@ -465,6 +465,9 @@ const ROOT = path.resolve(__dirname, '..');
     check(/fleetCommittedCount\(state, fleetId\)/.test(read('src/lib/battle/hangar.ts'))
       && /fleetCommittedCount\(state, fleetId\)/.test(read('src/lib/battle/replenish.ts')),
       '⑧-12 fleetCommittedCount 是容量唯一口径的接入点已声明');
+    check(/SeriesChipRow/.test(dialog) && /seriesGroups\(view\.candidates\)/.test(dialog)
+      && /filterBySeries\(view\.candidates, activeSeries\)/.test(dialog),
+      '⑧-13 补充清单复用船坞同款系列页签：seriesGroups / SeriesChipRow / filterBySeries');
   }
 
   console.log('\n=== 舰队战损补充（全部自选）验收结果 ===');
