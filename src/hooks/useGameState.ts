@@ -13,7 +13,7 @@ import { useTurn } from './useTurn';
 import { useStarTech } from './useStarTech';
 import { getShipTotalAssets } from '@/lib/game/assets';
 import { MATERIAL_NAME_MAP, ALL_MATERIAL_IDS } from '@/data/materialNames';
-import { ALLOY_GOLD_PRICE, ALLOY_PER_STARDUST, FOOD_GOLD_PRICE, FOOD_PER_ALLOY, FOOD_PER_STARDUST, STARDUST_SHOP, POLICY_REROLL_STARDUST } from '@/data/exchangeRates';
+import { FOOD_GOLD_PRICE, FOOD_PER_ALLOY, FOOD_PER_STARDUST, GOLD_PER_STARDUST, STARDUST_SHOP, POLICY_REROLL_STARDUST } from '@/data/exchangeRates';
 import { useRedeem } from './useRedeem';
 import { useModule } from './useModule';
 import { useColony } from './useColony';
@@ -119,46 +119,6 @@ export function useGameState() {
     []
   );
 
-  // 从星尘集市购买遗物
-  // 合金购买
-  const buyAlloy = useCallback(
-    (type: 'gold' | 'stardust', qty: number): boolean => {
-      const ship = gameState.ships[0];
-      if (!ship) return false;
-      if (type === 'gold') {
-        const cost = ALLOY_GOLD_PRICE * qty;
-        if (ship.gold < cost) return false;
-        dispatch({
-          type: 'FUNCTIONAL_UPDATE',
-          updater: (prev) => {
-            const ships = [...prev.ships];
-            const s = { ...ships[0] };
-            s.gold -= cost;
-            s.alloy += qty;
-            pushGoldLog(s, prev.turn, -cost, `购买合金x${qty}`);
-            ships[0] = s;
-            return { ...prev, ships };
-          },
-        });
-      } else {
-        if (ship.stardust < qty) return false;
-        dispatch({
-          type: 'FUNCTIONAL_UPDATE',
-          updater: (prev) => {
-            const ships = [...prev.ships];
-            const s = { ...ships[0] };
-            s.stardust -= qty;
-            s.alloy += qty * ALLOY_PER_STARDUST;
-            ships[0] = s;
-            return { ...prev, ships };
-          },
-        });
-      }
-      return true;
-    },
-    [gameState, dispatch]
-  );
-
   // 食物购买
   const buyFood = useCallback(
     (type: 'gold' | 'alloy', qty: number): boolean => {
@@ -198,6 +158,7 @@ export function useGameState() {
     [gameState, dispatch]
   );
 
+  // 从星尘集市购买遗物
   const buyRelic = useCallback(
     (relicId: string): { success: boolean; message: string } => {
       const relic = getRelicById(relicId);
@@ -286,24 +247,26 @@ export function useGameState() {
     [gameState.ships, dispatch]
   );
 
-  // 星尘兑换金币（星尘价与数额走 STARDUST_SHOP 唯一真值）
+  // 星尘兑换金币（自由输入星尘数量，汇率走 GOLD_PER_STARDUST 唯一真值）
   const buyGoldWithStardust = useCallback(
-    (): { success: boolean; message: string } => {
+    (qty: number): { success: boolean; message: string } => {
       const ship = gameState.ships[0];
       if (!ship) return { success: false, message: '舰队不存在' };
-      const { cost, goldGain } = STARDUST_SHOP.gold5000;
-      if (ship.stardust < cost) return { success: false, message: `星尘不足（需要${cost}星尘）` };
+      if (!Number.isSafeInteger(qty) || qty <= 0) return { success: false, message: '请输入大于 0 的整数星尘数量' };
+      if (ship.stardust < qty) return { success: false, message: `星尘不足（需要${qty}星尘）` };
+      const goldGain = qty * GOLD_PER_STARDUST;
+      if (!Number.isSafeInteger(goldGain)) return { success: false, message: '兑换数量过大' };
       let result = { success: false, message: '' };
       dispatch({
         type: 'FUNCTIONAL_UPDATE',
         updater: (prev) => {
           const ships = [...prev.ships];
           const s = { ...ships[0] };
-          s.stardust -= cost;
-          s.gold += goldGain || 0;
+          s.stardust -= qty;
+          s.gold += goldGain;
           if (s.bankrupt && s.gold > 0) s.bankrupt = false;
-          pushGoldLog(s, prev.turn, goldGain || 0, '星尘集市兑换金币');
-          result = { success: true, message: `兑换成功，获得${goldGain}金币！` };
+          pushGoldLog(s, prev.turn, goldGain, '星尘集市兑换金币');
+          result = { success: true, message: `花费${qty}星尘，兑换${goldGain.toLocaleString()}金币！` };
           ships[0] = s;
           return { ...prev, ships };
         },
@@ -561,8 +524,7 @@ export function useGameState() {
     changeExcavationLeader,
     abandonExcavation,
 
-    // 合金/食物购买
-    buyAlloy,
+    // 食物购买
     buyFood,
 
     // 星尘集市

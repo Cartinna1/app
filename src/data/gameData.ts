@@ -535,7 +535,7 @@ export function createProducts(): Product[] {
 // 折算口径（一律取数据表锚点，不要另写第二套数值）：
 //   · 原料 / 星产 = INITIAL_MATERIALS / PLANET_GOODS 的 basePrice；
 //   · 食物 = exchangeRates.FOOD_GOLD_PRICE（800）；
-//   · 星尘 = 星尘集市 gold5000（2 星尘 → 5,000 金币）→ 2,500 金币/个。
+//   · 星尘 = exchangeRates.GOLD_PER_STARDUST（1 星尘 → 2,500 金币）。
 // 改动前先出前后对比表（AGENTS 第七节）。
 export const REDEEM_CODES: Record<string, RedeemReward> = {
   // ===== 原 500 金币段（10 个）：材料 / 食物 / 星尘 =====

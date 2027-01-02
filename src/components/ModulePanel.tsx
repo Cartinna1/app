@@ -133,7 +133,7 @@ function ModulePanel({ ship, onInstallModule, onUseManualModule }: ModulePanelPr
                   {def.effectType === 'manual' && (
                     (() => {
                       // 资源是否足够：读装置数据 manualCost（唯一真值），与结算 useManualModule 同源，
-                      // 不再各自硬编码 500/50/30
+                      // 不再各自硬编码资源数量
                       const missing = firstMissing(ship, undefined, def.manualCost || {});
                       const canUse = !onCooldown && !missing;
                       const reason = missing || '';

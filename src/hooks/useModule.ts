@@ -70,7 +70,7 @@ export function useModule(
             if (!def) { result = { success: false, message: '装置定义不存在' }; return prev; }
 
           // 手动装置的消耗/产出都读装置数据（ModuleDefinition.manualCost / manualGain，唯一真值），
-          // 校验与扣减复用 lib/turn/resourceCost（与远征、考古同口径）。历史上 500/50/30/30000 在
+          // 校验与扣减复用 lib/turn/resourceCost（与远征、考古同口径）。历史上这些数值在
           // hook、ModulePanel 与 effectDescription 各写一份 → 改价时三处不同步。
           const manualCost = def.manualCost || {};
           const missing = firstMissing(s, s.colony, manualCost);

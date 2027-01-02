@@ -126,12 +126,11 @@ interface GameScreenProps {
   onStartExpedition: (leaderId: string) => { success: boolean; message: string };
   onPayExpeditionNode: () => { success: boolean; message: string };
   onUnlockUltimate: (leaderId: string) => { success: boolean; message: string };
-  onBuyAlloy: (type: 'gold' | 'stardust', qty: number) => boolean;
   onBuyFood: (type: 'gold' | 'alloy', qty: number) => boolean;
   onBuyRelic: (relicId: string) => { success: boolean; message: string };
   onBuyRandomMats: () => { success: boolean; message: string };
   onBuySellBonus: (turns: number, bonus: number, stardustCost: number) => { success: boolean; message: string };
-  onBuyGoldWithStardust: () => { success: boolean; message: string };
+  onBuyGoldWithStardust: (qty: number) => { success: boolean; message: string };
   onRerollPolicy: () => { success: boolean; message: string };
   onBuyFoodWithStardust: (qty: number) => { success: boolean; message: string };
   onRedeemCode: (shipIndex: number, code: string) => { success: boolean; message: string };
@@ -278,7 +277,6 @@ export default function GameScreen({
   onStartExpedition,
   onPayExpeditionNode,
   onUnlockUltimate,
-  onBuyAlloy,
   onBuyFood,
   onBuyRelic,
   onBuyRandomMats,
@@ -736,7 +734,6 @@ export default function GameScreen({
               onBuyGoldWithStardust={onBuyGoldWithStardust}
               onRerollPolicy={onRerollPolicy}
               onBuyFoodWithStardust={onBuyFoodWithStardust}
-              onBuyAlloy={onBuyAlloy}
               onBuyFood={onBuyFood}
             />
           </div>

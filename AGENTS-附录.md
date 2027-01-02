@@ -14,8 +14,8 @@
 
 | 逻辑 | 唯一位置 |
 |---|---|
-| 资源兑换价（合金 1200 / 食物 800 / 1 星尘→5 合金 / 1 合金→2 食物 / 1 星尘→20 食物） | `data/exchangeRates.ts` |
-| 星尘集市价格与效果（随机原料 4、兑换金币 2、刷新政策 15、售价加成 8/15 与 5 回合） | `data/exchangeRates.ts` → `STARDUST_SHOP`（UI 条目表只留图标/配色，数值从这里读） |
+| 资源兑换价（食物 800 / 1 合金→2 食物 / 1 星尘→20 食物） | `data/exchangeRates.ts` |
+| 星尘集市价格与效果（随机原料 4、刷新政策 15、售价加成 8/15 与 5 回合；金币兑换为自由数量，1 星尘 = 2,500 金币） | `data/exchangeRates.ts` → `STARDUST_SHOP`（固定价条目）与 `GOLD_PER_STARDUST`（UI 数值与实扣同源） |
 | 投资与黑市倍率（固定 8000 金币→+1 声望、每回合 10 次；黑市默认 3.2、浮动 1.3） | `data/exchangeRates.ts` → `INVEST_GOLD_PER_REP` / `INVEST_MAX_PER_TURN` / `BLACK_MARKET_DEFAULT` / `BLACK_MARKET_SPREAD` |
 | 股票买卖手续费 | `data/gameData.ts` → `getStockFeeMult`（买入）/ `getStockSellFeeMult`（卖出），费率由同一个 `STOCK_FEE_RATE=0.03` 派生（黄金集团 0、万众一心减半 = 0.985）。**显示侧禁止再用 `2 − 买入费率` 反推卖出倍率**（会得到 1.015，与实收差 4.6%） |
 | 股票 T+1 冷却 | `hooks/useStock.ts` → `isStockCooling(buyTurn, turn)` / `getStockCooldownHint`（结算 + 桌面/移动面板共用） |

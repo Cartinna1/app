@@ -84,7 +84,6 @@ function App() {
     startExpedition,
     payExpeditionNode,
     unlockUltimate,
-    buyAlloy,
     buyFood,
     buyRelic,
     buyRandomMats,
@@ -223,7 +222,6 @@ function App() {
           onStartExpedition={startExpedition}
           onPayExpeditionNode={payExpeditionNode}
           onUnlockUltimate={unlockUltimate}
-          onBuyAlloy={buyAlloy}
           onBuyFood={buyFood}
           onBuyRelic={buyRelic}
           onBuyRandomMats={buyRandomMats}
